@@ -54,6 +54,16 @@ pub struct TextFile {
     readonly: bool,
 }
 
+impl TextFile {
+    pub fn content(&self) -> &str {
+        &self.content
+    }
+
+    pub fn bom(&self) -> bool {
+        self.bom
+    }
+}
+
 pub fn read_text(path: &Path) -> AppResult<TextFile> {
     let mut file = File::open(path)?;
     let meta = file.metadata()?;

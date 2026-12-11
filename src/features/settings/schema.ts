@@ -4,6 +4,7 @@
  * newer version survives a round trip through this one.
  */
 
+import { isModelName } from '@/features/assistant/models';
 import { isBuiltinThemeId } from '@/themes/builtin';
 
 /** `system`, a built-in id, or `user:<file name>`. */
@@ -34,6 +35,9 @@ export interface Settings {
   'terminal.scrollback': number;
   'assistant.enabled': boolean;
   'assistant.provider': 'claude' | 'codex';
+  /** Empty uses the CLI's own default. */
+  'assistant.claudeModel': string;
+  'assistant.codexModel': string;
 }
 
 export type SettingKey = keyof Settings;
@@ -66,6 +70,8 @@ export const defaults: Settings = {
   'terminal.scrollback': 5000,
   'assistant.enabled': true,
   'assistant.provider': 'claude',
+  'assistant.claudeModel': '',
+  'assistant.codexModel': '',
 };
 
 type Validator<T> = (value: unknown) => T | undefined;
@@ -103,6 +109,8 @@ const themeId: Validator<string> = (value) => {
   return isBuiltinThemeId(value) || (USER_THEME_ID.test(value) && !hasControlCharacter(value)) ? value : undefined;
 };
 
+const modelName: Validator<string> = (value) => (typeof value === 'string' && (value === '' || isModelName(value)) ? value : undefined);
+
 const validators: { [K in SettingKey]: Validator<Settings[K]> } = {
   'workbench.theme': (value) => (value === 'system' ? 'system' : themeId(value)),
   'workbench.preferredDarkTheme': themeId,
@@ -131,6 +139,8 @@ const validators: { [K in SettingKey]: Validator<Settings[K]> } = {
   'terminal.scrollback': number(100, 100000, 100),
   'assistant.enabled': bool,
   'assistant.provider': oneOf('claude', 'codex'),
+  'assistant.claudeModel': modelName,
+  'assistant.codexModel': modelName,
 };
 
 export function isSettingKey(key: string): key is SettingKey {

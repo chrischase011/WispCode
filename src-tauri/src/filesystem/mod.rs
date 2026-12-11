@@ -1,4 +1,5 @@
 mod copy;
+mod ignored;
 mod ops;
 mod text;
 
@@ -13,8 +14,9 @@ use crate::error::{blocking, AppError, AppResult};
 use crate::fsutil::{is_portable_name, show_in_file_manager};
 use crate::workspace::{Workspace, WorkspaceState};
 
+pub use ops::trash_entry;
 pub(crate) use text::write_text;
-pub use text::{FileVersion, TextFile};
+pub use text::{read_text, FileVersion, TextFile};
 
 /// Binary reads (PDFs, images) stop here; larger files are refused rather than streamed.
 const MAX_BINARY_BYTES: u64 = 100 * 1024 * 1024;
@@ -35,6 +37,8 @@ pub struct DirEntry {
     name: String,
     kind: EntryKind,
     symlink: bool,
+    /// Matched by a `.gitignore` file or `.git/info/exclude`.
+    ignored: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -61,6 +65,7 @@ pub fn list_dir(ws: &Workspace, relative: &str) -> AppResult<DirListing> {
         return Err(AppError::InvalidPath);
     }
 
+    let rules = ignored::IgnoreRules::for_dir(ws.root(), &dir);
     let mut entries = Vec::new();
     let mut skipped = 0;
     let mut truncated = false;
@@ -95,6 +100,7 @@ pub fn list_dir(ws: &Workspace, relative: &str) -> AppResult<DirListing> {
                 EntryKind::File
             },
             symlink,
+            ignored: rules.is_ignored(&entry.path(), is_dir),
         });
     }
     entries.sort_by(compare_entries);

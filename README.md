@@ -14,7 +14,7 @@ Available now:
 - **Tabs:** drag to reorder, plus Close, Close Others, Close to the Right and Close All from the tab context menu.
 - **Command palette:** every action in one searchable list, with its keyboard shortcut.
 - **Themes:**
-  - Built-in themes: Graphite & Ember (dark and light) and High Contrast (dark and light, WCAG AAA text contrast).
+  - Built-in themes: Graphite (dark and light) and High Contrast (dark and light, WCAG AAA text contrast).
   - Your own themes as JSON files, reloaded live as you save them.
   - A visual theme editor with a contrast check for every color pair.
 - **Settings:** validated settings for editor font, size, indentation, wrapping, whitespace and more.
@@ -27,7 +27,7 @@ In progress:
 - Integrated terminal (multiple sessions, your own shell)
 - Workspace trust
 - Language intelligence through language servers (TypeScript, JavaScript, Vue, React, Rust, PHP, C#, Python)
-- Optional AI assistants (Claude Code and Codex), off unless you enable them
+- Optional AI assistants (Claude Code and Codex) in a pane beside the editor. They can read or edit the open folder when you allow it, and every change or command waits for your approval. Nothing runs until you send a message, and Settings can turn them off. See [docs/assistant.md](docs/assistant.md).
 
 ## Building from source
 

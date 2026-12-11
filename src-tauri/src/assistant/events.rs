@@ -1,8 +1,12 @@
 //! Turns each provider's JSON Lines output into one small event shape for the
 //! frontend. Unknown lines are ignored, so newer CLI versions can add events.
 
+use std::path::Path;
+
 use serde::Serialize;
 use serde_json::Value;
+
+use super::review::Proposal;
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -12,12 +16,26 @@ pub struct Usage {
     cost_usd: Option<f64>,
 }
 
+impl Usage {
+    pub fn tokens(input_tokens: Option<u64>, output_tokens: Option<u64>) -> Self {
+        Self {
+            input_tokens,
+            output_tokens,
+            cost_usd: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AssistantEvent {
     /// The provider's id for this conversation, used to continue it.
     Session {
         id: String,
+    },
+    /// The model answering, as the provider names it.
+    Model {
+        name: String,
     },
     /// Streamed text of the reply being written.
     Delta {
@@ -36,6 +54,11 @@ pub enum AssistantEvent {
     },
     Failed {
         message: String,
+    },
+    /// A file change or command waiting for the person; answer with `assistant_decide`.
+    Approval {
+        id: u64,
+        proposal: Proposal,
     },
 }
 
@@ -57,13 +80,73 @@ fn number(value: &Value, key: &str) -> Option<u64> {
     value.get(key).and_then(Value::as_u64)
 }
 
+/// What a Claude tool call did, in words. `folder` is set when it may read the folder.
+fn claude_activity(tool: &Value, folder: Option<&Path>) -> String {
+    let name = text(tool, "name").unwrap_or_else(|| "a tool".into());
+    let Some(folder) = folder else {
+        return format!("Asked to use {name}, which is turned off.");
+    };
+    let input = &tool["input"];
+    match name.as_str() {
+        "Read" => match text(input, "file_path") {
+            Some(path) => format!("Read {}", relative(&path, folder)),
+            None => "Read a file".into(),
+        },
+        "Edit" | "Write" => match text(input, "file_path") {
+            Some(path) => format!("Proposed a change to {}", relative(&path, folder)),
+            None => "Proposed a file change".into(),
+        },
+        "Bash" | "PowerShell" => match text(input, "command") {
+            Some(command) => {
+                let line: String = command
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(120)
+                    .collect();
+                format!("Asked to run {line}")
+            }
+            None => "Asked to run a command".into(),
+        },
+        "Glob" => match text(input, "pattern") {
+            Some(pattern) => format!("Listed files matching {pattern}"),
+            None => "Listed files".into(),
+        },
+        _ => format!("Asked to use {name}, which is turned off."),
+    }
+}
+
+fn relative(path: &str, folder: &Path) -> String {
+    Path::new(path)
+        .strip_prefix(folder)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| path.to_owned())
+}
+
+/// First line of a refused or failed tool call, kept short.
+fn tool_problem(result: &Value) -> String {
+    let content = &result["content"];
+    let message = content.as_str().map(str::to_owned).or_else(|| {
+        content
+            .as_array()
+            .and_then(|parts| parts.iter().find_map(|p| text(p, "text")))
+    });
+    let line = message
+        .as_deref()
+        .and_then(|m| m.lines().map(str::trim).find(|l| !l.is_empty()))
+        .unwrap_or("A tool call was refused or failed.");
+    let short: String = line.chars().take(160).collect();
+    format!("Not allowed or failed: {short}")
+}
+
 /// Claude Code `--output-format stream-json --verbose --include-partial-messages`.
-pub fn claude(line: &Value) -> Vec<AssistantEvent> {
+pub fn claude(line: &Value, folder: Option<&Path>) -> Vec<AssistantEvent> {
     match line.get("type").and_then(Value::as_str) {
         Some("system") if line.get("subtype").and_then(Value::as_str) == Some("init") => {
-            text(line, "session_id")
-                .map(|id| vec![AssistantEvent::Session { id }])
-                .unwrap_or_default()
+            let session = text(line, "session_id").map(|id| AssistantEvent::Session { id });
+            let model = text(line, "model").map(|name| AssistantEvent::Model { name });
+            session.into_iter().chain(model).collect()
         }
         Some("stream_event") => {
             let event = &line["event"];
@@ -93,13 +176,24 @@ pub fn claude(line: &Value) -> Vec<AssistantEvent> {
                 });
             }
             for tool in blocks.iter().filter(|b| b["type"] == "tool_use") {
-                let name = text(tool, "name").unwrap_or_else(|| "a tool".into());
                 events.push(AssistantEvent::Activity {
-                    label: format!("Asked to use {name}, which is turned off."),
+                    label: claude_activity(tool, folder),
                 });
             }
             events
         }
+        Some("user") => line["message"]["content"]
+            .as_array()
+            .map(|blocks| {
+                blocks
+                    .iter()
+                    .filter(|b| b["type"] == "tool_result" && b["is_error"] == true)
+                    .map(|b| AssistantEvent::Activity {
+                        label: tool_problem(b),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
         Some("result") => {
             let failed = line["is_error"].as_bool().unwrap_or(false)
                 || line.get("subtype").and_then(Value::as_str) != Some("success");
@@ -186,11 +280,73 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn claude(line: &Value) -> Vec<AssistantEvent> {
+        super::claude(line, None)
+    }
+
+    #[test]
+    fn describes_folder_reads() {
+        let folder = if cfg!(windows) {
+            Path::new(r"C:\work\app")
+        } else {
+            Path::new("/work/app")
+        };
+        let file = if cfg!(windows) {
+            r"C:\work\app\src\main.ts"
+        } else {
+            "/work/app/src/main.ts"
+        };
+        let line = json!({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Read", "input": {"file_path": file}},
+            {"type": "tool_use", "name": "Glob", "input": {"pattern": "apps/api/**/*.ts"}},
+            {"type": "tool_use", "name": "Bash", "input": {"command": "ls\nrm x"}},
+            {"type": "tool_use", "name": "WebFetch", "input": {}}
+        ]}});
+        assert_eq!(
+            super::claude(&line, Some(folder)),
+            [
+                AssistantEvent::Activity {
+                    label: "Read src/main.ts".into()
+                },
+                AssistantEvent::Activity {
+                    label: "Listed files matching apps/api/**/*.ts".into()
+                },
+                AssistantEvent::Activity {
+                    label: "Asked to run ls".into()
+                },
+                AssistantEvent::Activity {
+                    label: "Asked to use WebFetch, which is turned off.".into()
+                },
+            ]
+        );
+        let refused = json!({"type": "user", "message": {"content": [
+            {"type": "tool_result", "is_error": true, "content": "Permission to read .env has been denied.\nmore"},
+            {"type": "tool_result", "content": "file text"}
+        ]}});
+        assert_eq!(
+            super::claude(&refused, Some(folder)),
+            [AssistantEvent::Activity {
+                label: "Not allowed or failed: Permission to read .env has been denied.".into()
+            }]
+        );
+    }
+
     #[test]
     fn reads_claude_stream() {
         assert_eq!(
             claude(&json!({"type": "system", "subtype": "init", "session_id": "abc"})),
             [AssistantEvent::Session { id: "abc".into() }]
+        );
+        assert_eq!(
+            claude(
+                &json!({"type": "system", "subtype": "init", "session_id": "abc", "model": "claude-opus-5-5"})
+            ),
+            [
+                AssistantEvent::Session { id: "abc".into() },
+                AssistantEvent::Model {
+                    name: "claude-opus-5-5".into()
+                }
+            ]
         );
         assert_eq!(
             claude(

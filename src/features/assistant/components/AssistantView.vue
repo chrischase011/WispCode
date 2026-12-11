@@ -4,13 +4,18 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { renderMarkdown } from '@/features/markdown/render';
 import { ipc } from '@/services/ipc';
 import { isMac } from '@/services/keybindings';
-import { PROVIDERS, useAssistant, type ChatMessage } from '@/stores/assistant';
+import { ACCESS_LEVELS, PROVIDERS, useAssistant, type ChatMessage } from '@/stores/assistant';
+import { useLayout } from '@/stores/layout';
 import { useNotices } from '@/stores/notices';
+import { usePrompt } from '@/stores/prompt';
 import { useWorkspace } from '@/stores/workspace';
-import type { AssistantProvider, AssistantUsage } from '@/types/ipc';
+import type { AssistantAccess, AssistantProvider, AssistantUsage } from '@/types/ipc';
 import { attachmentLabel } from '../context';
+import ApprovalCard from './ApprovalCard.vue';
+import { isModelName, MODEL_PRESETS } from '../models';
 
 const assistant = useAssistant();
+const layout = useLayout();
 const workspace = useWorkspace();
 const notices = useNotices();
 const log = ref<HTMLElement | null>(null);
@@ -19,11 +24,67 @@ const input = ref<HTMLTextAreaElement | null>(null);
 const info = computed(() => PROVIDERS[assistant.provider]);
 const restricted = computed(() => workspace.info !== null && !workspace.info.trusted);
 const canSend = computed(() => assistant.installed !== null && !restricted.value && !assistant.running && assistant.draft.trim() !== '');
+const ACCESS_LABELS: Record<AssistantAccess, string> = {
+  attach: 'Attached files only',
+  read: 'Read this folder',
+  edit: 'Read and edit this folder',
+};
+const levels = computed(() => ACCESS_LEVELS[assistant.provider]);
+const folderName = computed(() => workspace.info?.name ?? 'this folder');
 const disclosure = computed(() => {
   const n = assistant.attachments.length;
   const files = n === 0 ? 'no files' : `${n} attached ${n === 1 ? 'file' : 'files'}`;
+  if (assistant.effectiveAccess !== 'attach') return `Sends your message, ${files} and any file ${info.value.name} reads in ${folderName.value} to ${info.value.vendor} through ${info.value.tool}.`;
   return `Sends your message and ${files} to ${info.value.vendor} through ${info.value.tool}.`;
 });
+const accessHint = computed(() => {
+  if (workspace.info === null) return 'Open a folder to let the assistant use it.';
+  if (!workspace.info.trusted) return 'Trust this folder to let the assistant use it.';
+  if (assistant.accessLocked) return 'Start a new chat to change this.';
+  switch (assistant.effectiveAccess) {
+    case 'read':
+      return `${info.value.name} can list and read files here. It cannot change files or run commands. Files that may hold secrets are blocked.`;
+    case 'edit':
+      return `${info.value.name} can read files here, propose changes and ask to run commands. Nothing is written or run until you accept it.`;
+    default:
+      return `${info.value.name} sees only the files you attach.`;
+  }
+});
+const pendingCount = (message: ChatMessage): number => message.approvals.filter((a) => a.status === 'pending').length;
+
+// Not a valid model name, so it never clashes with a stored one.
+const OTHER_MODEL = '__other__';
+const presets = computed(() => MODEL_PRESETS[assistant.provider]);
+const customModel = computed(() => (assistant.model !== '' && !presets.value.some((p) => p.id === assistant.model) ? assistant.model : null));
+const defaultLabel = computed(() => (assistant.defaultModel ? `Default (${assistant.defaultModel})` : 'Default model'));
+
+async function onModel(event: Event): Promise<void> {
+  const select = event.target as HTMLSelectElement;
+  if (select.value !== OTHER_MODEL) {
+    assistant.setModel(select.value);
+    return;
+  }
+  select.value = assistant.model;
+  const name = await usePrompt().ask({
+    label: `${info.value.name} model`,
+    placeholder: assistant.provider === 'claude' ? 'Alias or full name, for example claude-opus-5-5' : 'Model name',
+    hint: 'Leave empty to use the default.',
+    value: assistant.model,
+    validate: (value) => (value.trim() === '' || isModelName(value.trim()) ? null : 'Use letters, digits and . _ - : / @ [ ] only.'),
+  });
+  if (name !== null) assistant.setModel(name.trim());
+}
+
+function onAccess(event: Event): void {
+  assistant.setAccess((event.target as HTMLSelectElement).value as AssistantAccess);
+}
+
+function onAutoApprove(event: Event): void {
+  const box = event.target as HTMLInputElement;
+  const next = box.checked;
+  box.checked = assistant.autoApprove;
+  void assistant.setAutoApprove(next);
+}
 const sendChord = isMac ? '⌘Enter' : 'Ctrl+Enter';
 
 function onProvider(event: Event): void {
@@ -90,7 +151,7 @@ function nearBottom(): boolean {
 watch(
   () => {
     const last = assistant.messages[assistant.messages.length - 1];
-    return [assistant.messages.length, last?.text.length, last?.pending.length, last?.status];
+    return [assistant.messages.length, last?.text.length, last?.pending.length, last?.status, last?.approvals.length];
   },
   () => {
     if (!nearBottom()) return;
@@ -103,6 +164,7 @@ watch(
 
 onMounted(() => {
   if (assistant.detected === null) void assistant.detect();
+  if (log.value) log.value.scrollTop = log.value.scrollHeight;
   input.value?.focus();
 });
 </script>
@@ -117,6 +179,9 @@ onMounted(() => {
       <button type="button" class="icon-btn" title="New chat" aria-label="New chat" :disabled="assistant.messages.length === 0" @click="assistant.newChat()">
         <SquarePen :size="14" :stroke-width="1.75" aria-hidden="true" />
       </button>
+      <button type="button" class="icon-btn" title="Close" aria-label="Close assistant" @click="layout.assistantVisible = false">
+        <X :size="14" :stroke-width="1.75" aria-hidden="true" />
+      </button>
     </header>
 
     <div v-if="assistant.detected === null" class="note">
@@ -129,10 +194,17 @@ onMounted(() => {
     </div>
     <template v-else>
       <div ref="log" class="log" role="log" aria-label="Conversation" @click="onClick">
-        <p v-if="assistant.messages.length === 0" class="intro">
+        <p v-if="assistant.messages.length === 0 && assistant.effectiveAccess === 'edit'" class="intro">
+          Ask {{ info.name }} to change code in this folder. Each change shows here as a diff, and nothing is written until you accept it.
+        </p>
+        <p v-else-if="assistant.messages.length === 0 && assistant.effectiveAccess === 'read'" class="intro">
+          Ask about code in this folder. {{ info.name }} can list and read its files, but cannot change them or run commands. Files that may hold secrets are blocked.
+        </p>
+        <p v-else-if="assistant.messages.length === 0" class="intro">
           Ask about code, an error or a design. Attach the files the question is about; {{ info.name }} sees nothing else from your folder and cannot change files.
         </p>
         <article v-for="message in assistant.messages" :key="message.id" class="message" :class="`is-${message.role}`" :aria-busy="message.status === 'streaming'">
+          <p class="who">{{ message.role === 'user' ? 'You' : info.name }}</p>
           <template v-if="message.role === 'user'">
             <p class="user-text">{{ message.text }}</p>
             <ul v-if="message.attachments.length > 0" class="sent-files" aria-label="Attached files">
@@ -147,12 +219,25 @@ onMounted(() => {
               <LoaderCircle class="spin" :size="13" :stroke-width="1.75" aria-hidden="true" />Waiting for {{ info.name }}…
             </p>
             <p v-for="(activity, i) in message.activities" :key="i" class="activity">{{ activity }}</p>
+            <div v-if="message.approvals.length > 0" class="approvals">
+              <ApprovalCard
+                v-for="a in message.approvals"
+                :key="a.id"
+                :approval="a"
+                :blocked="assistant.blockedReason(a)"
+                @decide="assistant.decide(a, $event)"
+                @undo="assistant.undo(a)"
+              />
+              <button v-if="pendingCount(message) > 1" type="button" class="btn accept-all" @click="assistant.acceptAll(message)">
+                Accept All ({{ pendingCount(message) }})
+              </button>
+            </div>
             <p v-if="message.error" class="problem" role="alert">
               <CircleAlert :size="13" :stroke-width="1.75" aria-hidden="true" /><span>{{ message.error }}</span>
             </p>
             <p v-if="message.status === 'cancelled'" class="activity">Stopped.</p>
             <div v-if="message.status === 'done' && message.text" class="meta">
-              <span>{{ usageText(message.usage) }}</span>
+              <span>{{ [message.model, usageText(message.usage)].filter(Boolean).join(' · ') }}</span>
               <button type="button" class="icon-btn" title="Copy reply" aria-label="Copy reply" @click="copy(message)">
                 <Copy :size="13" :stroke-width="1.75" aria-hidden="true" />
               </button>
@@ -184,6 +269,37 @@ onMounted(() => {
           :placeholder="`Message ${info.name} (${sendChord} to send)`"
           @keydown="onKey"
         ></textarea>
+        <div class="options">
+          <select
+            class="field access"
+            aria-label="Folder access"
+            aria-describedby="assistant-access-hint"
+            :title="accessHint"
+            :value="assistant.effectiveAccess"
+            :disabled="!assistant.folderAvailable || assistant.accessLocked"
+            @change="onAccess"
+          >
+            <option v-for="level in levels" :key="level" :value="level">{{ ACCESS_LABELS[level] }}</option>
+          </select>
+          <select
+            class="field model"
+            aria-label="Model"
+            title="Model for the next message"
+            :value="assistant.model"
+            :disabled="assistant.running"
+            @change="onModel"
+          >
+            <option value="">{{ defaultLabel }}</option>
+            <option v-for="p in presets" :key="p.id" :value="p.id">{{ p.label }}</option>
+            <option v-if="customModel" :value="customModel">{{ customModel }}</option>
+            <option :value="OTHER_MODEL">Other model…</option>
+          </select>
+        </div>
+        <p id="assistant-access-hint" class="hint">{{ accessHint }}</p>
+        <label v-if="assistant.effectiveAccess === 'edit'" class="auto">
+          <input type="checkbox" :checked="assistant.autoApprove" @change="onAutoApprove" />
+          Accept changes without asking
+        </label>
         <div class="row">
           <button type="button" class="icon-btn" title="Attach the open file" aria-label="Attach the open file" @click="assistant.attachActiveFile()">
             <Paperclip :size="14" :stroke-width="1.75" aria-hidden="true" />
@@ -281,12 +397,27 @@ onMounted(() => {
 .message {
   padding: var(--space-2) 0;
 
-  & + & {
-    border-top: 1px solid var(--line);
-  }
-
   p {
     margin: 0;
+  }
+}
+
+.who {
+  margin-bottom: 2px;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+// The person's turn sits in a quiet block; the reply runs on the pane itself.
+.is-user {
+  margin-top: var(--space-2);
+  padding: 6px var(--space-2) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--ground-hover);
+
+  &:first-of-type {
+    margin-top: var(--space-1);
   }
 }
 
@@ -414,15 +545,22 @@ onMounted(() => {
     color: var(--ink-muted);
   }
 
+  // Wide tables scroll on their own instead of the whole conversation.
   :deep(table) {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
     border-collapse: collapse;
     font-size: var(--text-sm);
   }
 
   :deep(th),
   :deep(td) {
+    min-width: 6em;
     padding: 2px 6px;
     border: 1px solid var(--line);
+    overflow-wrap: break-word;
+    vertical-align: top;
   }
 }
 
@@ -517,6 +655,57 @@ onMounted(() => {
 
 .spacer {
   flex: 1;
+}
+
+.options {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.access,
+.model {
+  min-width: 0;
+  height: 24px;
+  padding: 0 var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.access {
+  flex: 1 1 auto;
+}
+
+.model {
+  flex: 0 1 150px;
+}
+
+.hint {
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+}
+
+.auto {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  user-select: none;
+
+  input {
+    margin: 0;
+    accent-color: var(--ember);
+  }
+}
+
+.approvals {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.accept-all {
+  align-self: flex-start;
 }
 
 .disclosure {

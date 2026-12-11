@@ -143,6 +143,8 @@ export const ipc = {
   assistantSend: (request: AssistantRequest, onEvent: Channel<AssistantEvent>) => call<number>('assistant_send', { request, onEvent }),
   assistantCancel: (id: number) => call<null>('assistant_cancel', { id }),
   assistantCancelAll: () => call<null>('assistant_cancel_all'),
+  assistantDecide: (id: number, accept: boolean) => call<boolean>('assistant_decide', { id, accept }),
+  assistantUndo: (id: number) => call<null>('assistant_undo', { id }),
 
   extensionsList: () => call<InstalledExtension[]>('extensions_list'),
   extensionsRead: (id: string, path: string) => call<string>('extensions_read', { id, path }),

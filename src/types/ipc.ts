@@ -7,6 +7,8 @@ export interface DirEntry {
   name: string;
   kind: EntryKind;
   symlink: boolean;
+  /** Matched by a .gitignore file or .git/info/exclude. */
+  ignored: boolean;
 }
 
 export interface DirListing {
@@ -168,6 +170,24 @@ export type GitStatus =
 
 export type AssistantProvider = 'claude' | 'codex';
 
+/** attach: only attached files. read: list and read the open folder (Claude). edit: also change it, each change approved. */
+export type AssistantAccess = 'attach' | 'read' | 'edit';
+
+export interface ProposedFile {
+  /** Folder-relative, with / separators. */
+  path: string;
+  /** Null for a new file. */
+  before: string | null;
+  /** The expected result; null when only the provider's patch is known. */
+  after: string | null;
+  patch: string | null;
+}
+
+/** risky: always asks, even with auto-approve on. */
+export type AssistantProposal =
+  | { kind: 'files'; files: ProposedFile[]; risky: boolean }
+  | { kind: 'command'; command: string; reason: string | null; risky: boolean };
+
 export interface DetectedAssistant {
   provider: AssistantProvider;
   /** The program's file name, such as `claude.cmd`. */
@@ -179,6 +199,9 @@ export interface AssistantRequest {
   /** Continues an earlier conversation with the same provider. */
   session: string | null;
   prompt: string;
+  access: AssistantAccess;
+  /** Null uses the provider's own default. */
+  model: string | null;
 }
 
 export interface AssistantUsage {
@@ -189,11 +212,13 @@ export interface AssistantUsage {
 
 export type AssistantEvent =
   | { type: 'session'; id: string }
+  | { type: 'model'; name: string }
   | { type: 'delta'; text: string }
   | { type: 'message'; text: string }
   | { type: 'activity'; label: string }
   | { type: 'done'; usage: AssistantUsage }
-  | { type: 'failed'; message: string };
+  | { type: 'failed'; message: string }
+  | { type: 'approval'; id: number; proposal: AssistantProposal };
 
 export interface ExtensionLanguage {
   id: string;

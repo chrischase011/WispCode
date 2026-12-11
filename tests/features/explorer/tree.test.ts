@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { baseName, buildRows, joinPath, parentPath, type DirState } from '@/features/explorer/tree';
 import type { DirEntry } from '@/types/ipc';
 
-const dir = (name: string): DirEntry => ({ name, kind: 'directory', symlink: false });
-const file = (name: string): DirEntry => ({ name, kind: 'file', symlink: false });
+const dir = (name: string): DirEntry => ({ name, kind: 'directory', symlink: false, ignored: false });
+const file = (name: string): DirEntry => ({ name, kind: 'file', symlink: false, ignored: false });
 const loaded = (entries: DirEntry[], truncated = false): DirState => ({ status: 'loaded', entries, truncated });
 
 describe('path helpers', () => {

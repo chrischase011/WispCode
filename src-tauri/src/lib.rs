@@ -108,6 +108,8 @@ pub fn run() {
             assistant::assistant_send,
             assistant::assistant_cancel,
             assistant::assistant_cancel_all,
+            assistant::assistant_decide,
+            assistant::assistant_undo,
         ])
         .build(tauri::generate_context!());
 

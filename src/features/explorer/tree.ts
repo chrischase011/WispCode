@@ -13,6 +13,7 @@ export interface EntryRow {
   depth: number;
   kind: DirEntry['kind'];
   symlink: boolean;
+  ignored: boolean;
   expanded: boolean;
 }
 
@@ -74,6 +75,7 @@ export function buildRows(
         depth,
         kind: entry.kind,
         symlink: entry.symlink,
+        ignored: entry.ignored,
         expanded: isOpen,
       });
       if (isOpen) visit(path, depth + 1);

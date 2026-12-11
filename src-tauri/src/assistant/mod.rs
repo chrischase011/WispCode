@@ -1,41 +1,111 @@
 //! Optional AI assistants, run through their official command-line tools (Claude Code
 //! and Codex) that the person installs and signs in to themselves. WispCode never sees
-//! their credentials. Each message runs the tool once with all of its tools turned off,
-//! from an empty folder WispCode owns, so project hooks, settings and instruction files
-//! are not loaded and the only workspace content sent is what the person attached.
+//! their credentials. There are three levels of access, chosen per conversation:
+//!
+//! - Attach: the tool runs with all of its tools off, from an empty folder WispCode
+//!   owns, so the only workspace content sent is what the person attached.
+//! - Read (Claude): Claude Code runs in the open, trusted folder in restricted mode with
+//!   only Read and Glob, confined to that folder, with likely secret files denied.
+//! - Edit: as Read, plus file changes, each put to the person before it is written
+//!   (Claude through a PreToolUse HTTP hook, Codex through its app-server approval
+//!   requests). Claude never runs commands; Codex's commands run in its sandbox and
+//!   are put to the person too.
 
+pub mod codex;
 pub mod events;
+pub mod hook;
+pub mod review;
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tauri::ipc::Channel;
 use tauri::State;
 
-use crate::error::{AppError, AppResult};
+use crate::error::{blocking, AppError, AppResult};
 use crate::lsp::find_program;
 use crate::terminal::tree::ProcessTree;
 use crate::workspace::{TrustStore, WorkspaceState};
 use events::AssistantEvent;
+use hook::{HookRun, HookServer};
+use review::{Proposal, Reviews};
 
 const MAX_PROMPT_BYTES: usize = 1024 * 1024;
 const MAX_LINE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 8 * 1024;
 const MAX_RUNS: usize = 4;
 const INSTRUCTIONS: &str = "You are answering inside the WispCode code editor. You have no tools and cannot read or change files; the person pastes any files you need into the message. When you suggest code changes, show them as complete code blocks with the file path.";
+/// Claude Code on Windows may run commands through PowerShell instead of Bash.
+const EDIT_TOOLS: &str = if cfg!(windows) {
+    "Read,Glob,Edit,Write,Bash,PowerShell"
+} else {
+    "Read,Glob,Edit,Write,Bash"
+};
+const READ_INSTRUCTIONS: &str = "You are answering inside the WispCode code editor, in the person's project folder. You can list files with Glob and read them with Read, only inside this folder. You cannot change files or run commands, and files that may hold secrets are blocked. When you suggest code changes, show them as complete code blocks with the file path.";
+const EDIT_INSTRUCTIONS: &str = "You are working inside the WispCode code editor, in the person's project folder. You can list files with Glob, read them with Read, and change them with Edit and Write, only inside this folder. You can also run shell commands, one at a time and in the foreground. Each change and each command is shown to the person, who accepts or rejects it first; a rejected one did not happen, so do not retry it unchanged. Files that may hold secrets are blocked.";
+/// Files that commonly hold secrets (gitignore patterns, any depth). Denied for both
+/// reading and editing. Grep is not offered at all: its deny filtering is only best effort.
+const SECRET_FILES: [&str; 31] = [
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "*.jks",
+    "*.keystore",
+    "*.kdbx",
+    "*.gpg",
+    "*.asc",
+    "*.ovpn",
+    "*.tfvars",
+    "*.tfstate",
+    "id_rsa*",
+    "id_dsa*",
+    "id_ecdsa*",
+    "id_ed25519*",
+    "*secret*",
+    "*Secret*",
+    "*SECRET*",
+    "*credential*",
+    "*Credential*",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    ".git-credentials",
+    "auth.json",
+    ".htpasswd",
+    ".git/**",
+    ".ssh/**",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Provider {
     Claude,
     Codex,
+}
+
+/// How much of the open folder the assistant may use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Access {
+    #[default]
+    Attach,
+    Read,
+    Edit,
+}
+
+fn deny_rules(tool: &str) -> impl Iterator<Item = String> + '_ {
+    SECRET_FILES.iter().map(move |f| format!("{tool}({f})"))
 }
 
 impl Provider {
@@ -48,10 +118,54 @@ impl Provider {
         }
     }
 
-    /// Arguments for one message. The prompt goes to standard input, never the command line.
-    fn args(self, session: Option<&str>) -> Vec<String> {
-        let mut args: Vec<&str> = match self {
-            Self::Claude => vec![
+    /// Arguments for one message. The prompt goes to standard input, never the command
+    /// line. `hook_port` is set for Claude edits.
+    fn args(
+        self,
+        session: Option<&str>,
+        access: Access,
+        model: Option<&str>,
+        hook_port: Option<u16>,
+    ) -> Vec<String> {
+        let owned = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let restricted = |instructions: &str, tools: &str| {
+            owned(&[
+                "-p",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+                "--restricted",
+                "--strict-mcp-config",
+                "--disable-slash-commands",
+                "--permission-prompts",
+                "none",
+                "--append-system-prompt",
+                instructions,
+                "--tools",
+                tools,
+            ])
+        };
+        let mut args = match (self, access) {
+            // Codex edits run through `codex app-server`; the rest is protocol.
+            (Self::Codex, Access::Edit | Access::Read) => return owned(&["app-server"]),
+            (Self::Claude, Access::Edit) => {
+                let mut args = restricted(EDIT_INSTRUCTIONS, EDIT_TOOLS);
+                if let Some(port) = hook_port {
+                    args.extend(["--settings".to_owned(), hook::settings(port)]);
+                }
+                args.extend(["--disallowedTools".to_owned(), "mcp__*".to_owned()]);
+                args.extend(deny_rules("Read"));
+                args.extend(deny_rules("Edit"));
+                args
+            }
+            (Self::Claude, Access::Read) => {
+                let mut args = restricted(READ_INSTRUCTIONS, "Read,Glob");
+                args.extend(["--disallowedTools".to_owned(), "mcp__*".to_owned()]);
+                args.extend(deny_rules("Read"));
+                args
+            }
+            (Self::Claude, Access::Attach) => owned(&[
                 "-p",
                 "--output-format",
                 "stream-json",
@@ -67,8 +181,8 @@ impl Provider {
                 "mcp__*",
                 "--tools",
                 "",
-            ],
-            Self::Codex => vec![
+            ]),
+            (Self::Codex, Access::Attach) => owned(&[
                 "exec",
                 "--json",
                 "--skip-git-repo-check",
@@ -78,20 +192,23 @@ impl Provider {
                 "read-only",
                 "-c",
                 "features.shell_tool=false",
-            ],
+            ]),
         };
+        if let Some(model) = model {
+            args.extend(["--model".to_owned(), model.to_owned()]);
+        }
         match (self, session) {
-            (Self::Claude, Some(id)) => args.extend(["--resume", id]),
-            (Self::Codex, Some(id)) => args.extend(["resume", id, "-"]),
-            (Self::Codex, None) => args.push("-"),
+            (Self::Claude, Some(id)) => args.extend(["--resume".to_owned(), id.to_owned()]),
+            (Self::Codex, Some(id)) => args.extend(owned(&["resume", id, "-"])),
+            (Self::Codex, None) => args.push("-".to_owned()),
             (Self::Claude, None) => {}
         }
-        args.into_iter().map(str::to_owned).collect()
+        args
     }
 
-    fn parse(self, line: &serde_json::Value) -> Vec<AssistantEvent> {
+    fn parse(self, line: &Value, folder: Option<&Path>) -> Vec<AssistantEvent> {
         match self {
-            Self::Claude => events::claude(line),
+            Self::Claude => events::claude(line, folder),
             Self::Codex => events::codex(line),
         }
     }
@@ -102,6 +219,14 @@ impl Provider {
             Self::Codex => "Codex",
         }
     }
+}
+
+/// A model name or alias such as `opus` or `claude-opus-5-5`; never an option.
+fn is_model_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    name.len() <= 100
+        && chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && chars.all(|c| c.is_ascii_alphanumeric() || "._:/@[]-".contains(c))
 }
 
 /// Session ids come back from the provider; only plain ids are passed on as arguments.
@@ -131,10 +256,12 @@ impl Run {
 }
 
 pub struct AssistantState {
-    /// The empty working folder every run starts in.
+    /// The empty working folder attach-only runs start in.
     dir: PathBuf,
     runs: Arc<Mutex<HashMap<u64, Arc<Run>>>>,
     next_id: AtomicU64,
+    reviews: Arc<Reviews>,
+    hooks: Arc<HookServer>,
 }
 
 impl AssistantState {
@@ -143,16 +270,19 @@ impl AssistantState {
             dir,
             runs: Arc::new(Mutex::new(HashMap::new())),
             next_id: AtomicU64::new(1),
+            reviews: Arc::new(Reviews::default()),
+            hooks: Arc::new(HookServer::default()),
         }
     }
 
     pub fn stop_all(&self) {
         let runs: Vec<_> = match self.runs.lock() {
-            Ok(mut runs) => runs.drain().map(|(_, run)| run).collect(),
+            Ok(mut runs) => runs.drain().collect(),
             Err(_) => return,
         };
-        for run in runs {
+        for (id, run) in runs {
             run.stop();
+            self.reviews.cancel_run(id);
         }
     }
 }
@@ -185,6 +315,11 @@ pub struct AssistantRequest {
     /// Continues an earlier conversation with this provider.
     session: Option<String>,
     prompt: String,
+    #[serde(default)]
+    access: Access,
+    /// None uses the provider's own default.
+    #[serde(default)]
+    model: Option<String>,
 }
 
 fn tail(bytes: &[u8]) -> String {
@@ -197,7 +332,12 @@ fn tail(bytes: &[u8]) -> String {
     lines[lines.len().saturating_sub(3)..].join(" ")
 }
 
-fn spawn(program: &Path, args: &[String], cwd: &Path) -> AppResult<Child> {
+fn spawn(
+    program: &Path,
+    args: &[String],
+    cwd: &Path,
+    env: Option<(&str, &str)>,
+) -> AppResult<Child> {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -208,6 +348,9 @@ fn spawn(program: &Path, args: &[String], cwd: &Path) -> AppResult<Child> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some((key, value)) = env {
+        command.env(key, value);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -220,6 +363,36 @@ fn spawn(program: &Path, args: &[String], cwd: &Path) -> AppResult<Child> {
         command.process_group(0);
     }
     command.spawn().map_err(|_| AppError::AssistantFailed)
+}
+
+fn send_line(stdin: &Mutex<ChildStdin>, message: &Value) {
+    if let Ok(mut stdin) = stdin.lock() {
+        let _ = writeln!(stdin, "{message}");
+        let _ = stdin.flush();
+    }
+}
+
+/// Reads JSON Lines until the stream ends, calling `on_line` for each parsed line.
+/// `on_line` returns true to stop early.
+fn read_lines(stdout: impl Read, mut on_line: impl FnMut(&Value) -> bool) {
+    let mut reader = BufReader::new(stdout);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match reader
+            .by_ref()
+            .take(MAX_LINE_BYTES)
+            .read_until(b'\n', &mut line)
+        {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        if let Ok(value) = serde_json::from_slice::<Value>(&line) {
+            if on_line(&value) {
+                break;
+            }
+        }
+    }
 }
 
 /// Sends one message and streams the reply to `on_event`. Returns an id for `assistant_cancel`.
@@ -240,33 +413,62 @@ pub async fn assistant_send(
         provider,
         session,
         prompt,
+        access,
+        model,
     } = request;
+    if provider == Provider::Codex && access == Access::Read {
+        return Err(AppError::Internal);
+    }
+    let folder = if access == Access::Attach {
+        None
+    } else {
+        let ws = workspace.get().map_err(|_| AppError::NoWorkspace)?;
+        if !trust.is_trusted(ws.root()) {
+            return Err(AppError::AssistantRestricted);
+        }
+        Some(ws.root().to_path_buf())
+    };
     if prompt.len() > MAX_PROMPT_BYTES {
         return Err(AppError::TooLarge {
             size: prompt.len() as u64,
             limit: MAX_PROMPT_BYTES as u64,
         });
     }
-    if prompt.trim().is_empty() || session.as_deref().is_some_and(|id| !is_session_id(id)) {
+    if prompt.trim().is_empty()
+        || session.as_deref().is_some_and(|id| !is_session_id(id))
+        || model.as_deref().is_some_and(|m| !is_model_name(m))
+    {
         return Err(AppError::Internal);
     }
     let program = find_program(provider.program()).ok_or(AppError::AssistantMissing)?;
     std::fs::create_dir_all(&state.dir)?;
 
+    let claude_edits = provider == Provider::Claude && access == Access::Edit;
+    let codex_app = provider == Provider::Codex && access == Access::Edit;
+    let hook_port = if claude_edits {
+        Some(state.hooks.start(Arc::clone(&state.reviews))?)
+    } else {
+        None
+    };
+    let token = hook::new_token();
+
     let mut runs = state.runs.lock().map_err(|_| AppError::Internal)?;
     if runs.len() >= MAX_RUNS {
         return Err(AppError::AssistantBusy);
     }
-    let mut child = spawn(&program, &provider.args(session.as_deref()), &state.dir)?;
+    let id = state.next_id.fetch_add(1, Ordering::Relaxed);
+    let cwd = folder.as_deref().unwrap_or(&state.dir);
+    let args = provider.args(session.as_deref(), access, model.as_deref(), hook_port);
+    let env = claude_edits.then_some((hook::TOKEN_VAR, token.as_str()));
+    let mut child = spawn(&program, &args, cwd, env)?;
     let tree = ProcessTree::adopt(Some(child.id()));
-    let (Some(mut stdin), Some(stdout), Some(mut stderr)) =
+    let (Some(stdin), Some(stdout), Some(mut stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
         let _ = child.kill();
         let _ = child.wait();
         return Err(AppError::AssistantFailed);
     };
-    let id = state.next_id.fetch_add(1, Ordering::Relaxed);
     let run = Arc::new(Run {
         child: Mutex::new(child),
         tree,
@@ -275,10 +477,27 @@ pub async fn assistant_send(
     runs.insert(id, Arc::clone(&run));
     drop(runs);
 
-    thread::spawn(move || {
-        // Closing stdin tells the CLI the prompt is complete.
-        let _ = stdin.write_all(prompt.as_bytes());
-    });
+    if let (true, Some(root)) = (claude_edits, &folder) {
+        state.hooks.register(
+            token.clone(),
+            HookRun {
+                run: id,
+                root: root.clone(),
+                events: on_event.clone(),
+            },
+        );
+    }
+    let stdin = Arc::new(Mutex::new(stdin));
+    if !codex_app {
+        let stdin = Arc::clone(&stdin);
+        let prompt = prompt.clone();
+        thread::spawn(move || {
+            // Dropping stdin afterwards tells the CLI the prompt is complete.
+            if let Ok(mut stdin) = stdin.lock() {
+                let _ = stdin.write_all(prompt.as_bytes());
+            }
+        });
+    }
     let errors = thread::spawn(move || {
         let mut buffer = Vec::new();
         let _ = stderr.read_to_end(&mut buffer);
@@ -287,30 +506,83 @@ pub async fn assistant_send(
     });
 
     let registry = Arc::clone(&state.runs);
+    let reviews = Arc::clone(&state.reviews);
+    let hooks = Arc::clone(&state.hooks);
     thread::spawn(move || {
         let mut finished = false;
-        let mut reader = BufReader::new(stdout);
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            match reader
-                .by_ref()
-                .take(MAX_LINE_BYTES)
-                .read_until(b'\n', &mut line)
-            {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
+        if codex_app {
+            let root = folder.clone().unwrap_or_default();
+            let mut codex = codex::Session::new(root.clone(), session, model, prompt);
+            let mut items: HashMap<String, u64> = HashMap::new();
+            send_line(&stdin, &codex.initialize());
+            read_lines(stdout, |line| {
+                let mut stop = false;
+                for action in codex.on_message(line) {
+                    match action {
+                        codex::Action::Send(message) => send_line(&stdin, &message),
+                        codex::Action::Emit(event) => {
+                            finished |= event.is_final();
+                            let _ = on_event.send(event);
+                        }
+                        codex::Action::AskFiles {
+                            request,
+                            item,
+                            files,
+                            snapshots,
+                            risky,
+                        } => {
+                            let (review, answer) = reviews.ask(id, snapshots);
+                            items.insert(item, review);
+                            let proposal = Proposal::Files { files, risky };
+                            ask(
+                                &reviews, &stdin, &on_event, review, answer, request, proposal,
+                            );
+                        }
+                        codex::Action::AskCommand {
+                            request,
+                            command,
+                            reason,
+                            risky,
+                        } => {
+                            let (review, answer) = reviews.ask(id, Vec::new());
+                            let proposal = Proposal::Command {
+                                command,
+                                reason,
+                                risky,
+                            };
+                            ask(
+                                &reviews, &stdin, &on_event, review, answer, request, proposal,
+                            );
+                        }
+                        codex::Action::Applied(item) => {
+                            if let Some(review) = items.get(&item) {
+                                reviews.record_after(*review, &root);
+                            }
+                        }
+                        codex::Action::Finish => stop = true,
+                    }
+                }
+                stop
+            });
+            // The turn is over; the server does not exit on its own.
+            run.tree.terminate();
+            if let Ok(mut child) = run.child.lock() {
+                let _ = child.kill();
             }
-            let Ok(value) = serde_json::from_slice::<serde_json::Value>(&line) else {
-                continue;
-            };
-            for event in provider.parse(&value) {
-                finished |= event.is_final();
-                let _ = on_event.send(event);
-            }
+        } else {
+            drop(stdin);
+            read_lines(stdout, |line| {
+                for event in provider.parse(line, folder.as_deref()) {
+                    finished |= event.is_final();
+                    let _ = on_event.send(event);
+                }
+                false
+            });
         }
         let code = wait_for_exit(&run);
         let stderr = errors.join().unwrap_or_default();
+        hooks.unregister(&token);
+        reviews.cancel_run(id);
         if !finished && !run.cancelled.load(Ordering::SeqCst) {
             let detail = tail(&stderr);
             let message = if detail.is_empty() {
@@ -329,6 +601,28 @@ pub async fn assistant_send(
         }
     });
     Ok(id)
+}
+
+/// Shows a Codex approval request and answers it once the person decides.
+fn ask(
+    reviews: &Arc<Reviews>,
+    stdin: &Arc<Mutex<ChildStdin>>,
+    on_event: &Channel<AssistantEvent>,
+    review: u64,
+    answer: std::sync::mpsc::Receiver<bool>,
+    request: Value,
+    proposal: Proposal,
+) {
+    let _ = on_event.send(AssistantEvent::Approval {
+        id: review,
+        proposal,
+    });
+    let reviews = Arc::clone(reviews);
+    let stdin = Arc::clone(stdin);
+    thread::spawn(move || {
+        let accepted = reviews.wait(review, &answer);
+        send_line(&stdin, &codex::decision(&request, accepted));
+    });
 }
 
 /// Polls rather than blocking in `wait`, so `Run::stop` can always take the lock.
@@ -354,6 +648,7 @@ pub fn assistant_cancel(id: u64, state: State<'_, AssistantState>) -> AppResult<
     if let Some(run) = run {
         run.stop();
     }
+    state.reviews.cancel_run(id);
     Ok(())
 }
 
@@ -362,23 +657,118 @@ pub fn assistant_cancel_all(state: State<'_, AssistantState>) {
     state.stop_all();
 }
 
+/// Answers a proposed change or command. False when it is no longer waiting.
+#[tauri::command]
+pub fn assistant_decide(
+    id: u64,
+    accept: bool,
+    state: State<'_, AssistantState>,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<bool> {
+    let root = workspace.get().map(|ws| ws.root().to_path_buf());
+    Ok(match root {
+        Ok(root) => state.reviews.decide(id, accept, &root),
+        Err(_) => state.reviews.decide(id, false, Path::new("")),
+    })
+}
+
+/// Restores the files of an accepted change, if nothing else has changed them since.
+#[tauri::command]
+pub async fn assistant_undo(
+    id: u64,
+    state: State<'_, AssistantState>,
+    workspace: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let ws = workspace.get()?;
+    let reviews = Arc::clone(&state.reviews);
+    blocking(move || reviews.undo(id, &ws)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn has(args: &[String], value: &str) -> bool {
+        args.iter().any(|a| a == value)
+    }
+
     #[test]
     fn builds_arguments_without_the_prompt() {
-        let claude = Provider::Claude.args(Some("abc-1"));
+        let claude = Provider::Claude.args(Some("abc-1"), Access::Attach, None, None);
         let tools = claude.iter().position(|a| a == "--tools").unwrap();
         assert_eq!(claude[tools + 1], "");
-        assert!(claude.contains(&"--strict-mcp-config".to_owned()));
+        assert!(has(&claude, "--strict-mcp-config"));
+        assert!(!has(&claude, "--restricted"));
         assert_eq!(&claude[claude.len() - 2..], ["--resume", "abc-1"]);
 
-        let codex = Provider::Codex.args(None);
-        assert!(codex.contains(&"features.shell_tool=false".to_owned()));
+        let codex = Provider::Codex.args(None, Access::Attach, None, None);
+        assert!(has(&codex, "features.shell_tool=false"));
         assert_eq!(codex.last().map(String::as_str), Some("-"));
-        let resumed = Provider::Codex.args(Some("t-1"));
-        assert_eq!(&resumed[resumed.len() - 3..], ["resume", "t-1", "-"]);
+        let resumed = Provider::Codex.args(Some("t-1"), Access::Attach, Some("gpt-x"), None);
+        assert_eq!(
+            &resumed[resumed.len() - 5..],
+            ["--model", "gpt-x", "resume", "t-1", "-"]
+        );
+        let chosen = Provider::Claude.args(Some("abc-1"), Access::Read, Some("opus"), None);
+        assert_eq!(
+            &chosen[chosen.len() - 4..],
+            ["--model", "opus", "--resume", "abc-1"]
+        );
+        assert_eq!(
+            Provider::Codex.args(Some("t"), Access::Edit, Some("m"), None),
+            ["app-server"]
+        );
+    }
+
+    #[test]
+    fn reading_the_folder_allows_only_read_and_glob() {
+        let args = Provider::Claude.args(None, Access::Read, None, None);
+        let tools = args.iter().position(|a| a == "--tools").unwrap();
+        assert_eq!(args[tools + 1], "Read,Glob");
+        for flag in [
+            "--restricted",
+            "--strict-mcp-config",
+            "--permission-prompts",
+        ] {
+            assert!(has(&args, flag), "{flag}");
+        }
+        for rule in [
+            "mcp__*",
+            "Read(.env)",
+            "Read(.env.*)",
+            "Read(*.pem)",
+            "Read(.git/**)",
+        ] {
+            assert!(has(&args, rule), "{rule}");
+        }
+        assert!(!args
+            .iter()
+            .any(|a| a.contains("Grep") || a.contains("Bash")));
+    }
+
+    #[test]
+    fn editing_sends_changes_through_the_hook() {
+        let args = Provider::Claude.args(None, Access::Edit, None, Some(5555));
+        let tools = args.iter().position(|a| a == "--tools").unwrap();
+        assert_eq!(args[tools + 1], EDIT_TOOLS);
+        let settings = args.iter().position(|a| a == "--settings").unwrap();
+        assert!(args[settings + 1].contains("http://127.0.0.1:5555/pre-tool-use"));
+        for rule in ["Edit(.env)", "Edit(.git/**)", "Read(.env)"] {
+            assert!(has(&args, rule), "{rule}");
+        }
+        assert!(args[settings + 1].contains("Bash"));
+        assert!(!args.iter().any(|a| a.contains("Grep")));
+    }
+
+    #[test]
+    fn accepts_only_plain_model_names() {
+        assert!(is_model_name("opus"));
+        assert!(is_model_name("claude-opus-5-5"));
+        assert!(is_model_name("opus[1m]"));
+        assert!(!is_model_name(""));
+        assert!(!is_model_name("--help"));
+        assert!(!is_model_name("a b"));
+        assert!(!is_model_name(&"a".repeat(101)));
     }
 
     #[test]

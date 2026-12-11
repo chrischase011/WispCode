@@ -364,14 +364,14 @@ onBeforeUnmount(() => {
           v-if="row.type === 'entry'"
           :id="rowId(index)"
           class="row"
-          :class="{ 'is-active': row.path === explorer.activePath, 'is-open': isOpenInEditor(row), 'is-cut': isCut(row.path), 'is-drop': isDropTarget(row) }"
+          :class="{ 'is-active': row.path === explorer.activePath, 'is-open': isOpenInEditor(row), 'is-cut': isCut(row.path), 'is-drop': isDropTarget(row), 'is-ignored': row.ignored }"
           draggable="true"
           role="treeitem"
           :aria-level="row.depth + 1"
           :aria-expanded="row.kind === 'directory' ? row.expanded : undefined"
           :aria-selected="row.path === explorer.activePath"
           :style="{ transform: `translateY(${index * ROW_HEIGHT}px)`, paddingLeft: `${8 + row.depth * INDENT}px` }"
-          :title="row.symlink ? `${row.path} (link)` : row.path"
+          :title="`${row.path}${row.symlink ? ' (link)' : ''}${row.ignored ? ' (ignored by Git)' : ''}`"
           @click="activate(row, { keepFocus: row.kind === 'directory' })"
           @contextmenu.prevent.stop="onRowMenu($event, row)"
           @dragstart="onDragStart($event, row)"
@@ -400,6 +400,7 @@ onBeforeUnmount(() => {
           />
           <span class="name" :class="git.changeFor(row.path) && `tone-${git.changeFor(row.path)?.tone}`">{{ row.name }}</span>
           <Link2 v-if="row.symlink" class="link-icon" :size="12" :stroke-width="1.75" aria-label="link" />
+          <span v-if="row.ignored" class="visually-hidden">, ignored by Git</span>
           <span
             v-if="git.changeFor(row.path)"
             class="change"
@@ -543,6 +544,12 @@ onBeforeUnmount(() => {
 .change.is-folder {
   font-weight: 400;
   opacity: 0.75;
+}
+
+// Ignored entries recede; the title and screen-reader text say why.
+.row.is-ignored .name,
+.row.is-ignored .kind-icon {
+  color: var(--ink-faint);
 }
 
 .row.is-cut .name,
