@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { Channel } from '@tauri-apps/api/core';
 import { computed, ref, shallowRef, watch } from 'vue';
+import { commandRule, matchesRule } from '@/features/assistant/commands';
 import { attachmentLabel, composePrompt, isSensitivePath, MAX_ATTACHMENT_CHARS, MAX_ATTACHMENTS, MAX_PROMPT_CHARS, type Attachment } from '@/features/assistant/context';
 import { IpcError, ipc, isDesktop } from '@/services/ipc';
 import { useDialog } from '@/stores/dialog';
@@ -41,6 +42,8 @@ export interface ChatMessage {
   status: 'streaming' | 'done' | 'failed' | 'cancelled';
   activities: string[];
   approvals: Approval[];
+  /** What a running reply is doing, for the status line. */
+  step: 'thinking' | 'writing' | 'running';
   /** The model that answered, once known; until then the one asked for. */
   model: string | null;
   usage: AssistantUsage | null;
@@ -71,6 +74,10 @@ export const useAssistant = defineStore('assistant', () => {
   const access = ref<AssistantAccess>('attach');
   /** Accepts proposals without asking, for this chat only. */
   const autoApprove = ref(false);
+  /** Runs every command without asking, for this chat only. */
+  const autoCommands = ref(false);
+  /** "Allow similar" rules granted in this chat. */
+  const commandRules = ref<string[]>([]);
   let nextId = 1;
 
   const provider = computed<AssistantProvider>(() => settings.values['assistant.provider']);
@@ -92,7 +99,7 @@ export const useAssistant = defineStore('assistant', () => {
     () => {
       if (access.value !== 'attach') newChat();
       access.value = 'attach';
-      autoApprove.value = false;
+      resetGrants();
     },
   );
 
@@ -100,7 +107,58 @@ export const useAssistant = defineStore('assistant', () => {
     if (accessLocked.value || !ACCESS_LEVELS[provider.value].includes(next)) return;
     if (next !== 'attach' && !folderAvailable.value) return;
     access.value = next;
-    if (next !== 'edit') autoApprove.value = false;
+    if (next !== 'edit') resetGrants();
+  }
+
+  function resetGrants(): void {
+    autoApprove.value = false;
+    autoCommands.value = false;
+    commandRules.value = [];
+  }
+
+  function acceptWaiting(): void {
+    for (const reply of messages.value) {
+      for (const approval of reply.approvals) if (approval.status === 'pending' && canAutoAccept(approval)) void decide(approval, true, true);
+    }
+  }
+
+  async function setAutoCommands(next: boolean): Promise<void> {
+    if (!next) {
+      autoCommands.value = false;
+      return;
+    }
+    const name = PROVIDERS[provider.value].name;
+    const sandbox =
+      provider.value === 'claude'
+        ? 'Claude Code runs commands with your full permissions and no sandbox, so a command can delete files anywhere, use the network and read secrets such as .env files.'
+        : 'This includes commands that ask Codex to leave its sandbox for network access or extra permissions.';
+    const choice = await useDialog().ask({
+      title: 'Run commands without asking?',
+      message: `${name} will run every command it asks for, without asking, for the rest of this chat. ${sandbox}`,
+      detail: 'Turn this on only for a project and a task you trust.',
+      buttons: [
+        { id: 'on', label: 'Run Without Asking', kind: 'danger' },
+        { id: 'cancel', label: 'Cancel', kind: 'primary' },
+      ],
+      cancelId: 'cancel',
+    });
+    if (choice !== 'on') return;
+    autoCommands.value = true;
+    acceptWaiting();
+  }
+
+  /** Accepts a command and later ones that start the same way, for this chat. */
+  async function allowSimilar(approval: Approval): Promise<void> {
+    if (approval.proposal.kind !== 'command') return;
+    const rule = commandRule(approval.proposal.command);
+    if (rule === null) return;
+    if (!commandRules.value.includes(rule)) commandRules.value = [...commandRules.value, rule];
+    await decide(approval, true);
+    acceptWaiting();
+  }
+
+  function removeCommandRule(rule: string): void {
+    commandRules.value = commandRules.value.filter((r) => r !== rule);
   }
 
   async function setAutoApprove(next: boolean): Promise<void> {
@@ -122,9 +180,7 @@ export const useAssistant = defineStore('assistant', () => {
     });
     if (choice !== 'on') return;
     autoApprove.value = true;
-    for (const reply of messages.value) {
-      for (const approval of reply.approvals) if (approval.status === 'pending' && canAutoAccept(approval)) void decide(approval, true, true);
-    }
+    acceptWaiting();
   }
 
   async function detect(): Promise<void> {
@@ -143,7 +199,7 @@ export const useAssistant = defineStore('assistant', () => {
     if (runId.value !== null) void cancel();
     messages.value = [];
     session.value = null;
-    autoApprove.value = false;
+    resetGrants();
   }
 
   function setModel(next: string): void {
@@ -235,6 +291,10 @@ export const useAssistant = defineStore('assistant', () => {
     }
     approval.status = accept ? 'accepted' : 'rejected';
     approval.auto = auto;
+    if (accept && approval.proposal.kind === 'command') {
+      const reply = messages.value.find((m) => m.approvals.includes(approval));
+      if (reply?.status === 'streaming') reply.step = 'running';
+    }
     try {
       if (!(await ipc.assistantDecide(approval.id, accept))) approval.status = 'expired';
     } catch (error) {
@@ -263,7 +323,12 @@ export const useAssistant = defineStore('assistant', () => {
   }
 
   function canAutoAccept(approval: Approval): boolean {
-    return autoApprove.value && !approval.proposal.risky && blockedReason(approval) === null;
+    if (blockedReason(approval) !== null) return false;
+    const proposal = approval.proposal;
+    if (proposal.kind === 'command') {
+      if (autoCommands.value || commandRules.value.some((rule) => matchesRule(proposal.command, rule))) return true;
+    }
+    return autoApprove.value && !proposal.risky;
   }
 
   function expirePending(reply: ChatMessage): void {
@@ -281,15 +346,19 @@ export const useAssistant = defineStore('assistant', () => {
         break;
       case 'delta':
         reply.pending += event.text;
+        reply.step = 'writing';
         break;
       case 'message':
         reply.text = reply.text ? `${reply.text}\n\n${event.text}` : event.text;
         reply.pending = '';
+        reply.step = 'thinking';
         break;
       case 'activity':
         reply.activities.push(event.label);
+        reply.step = 'thinking';
         break;
       case 'approval': {
+        reply.step = 'thinking';
         reply.approvals.push({ id: event.id, proposal: event.proposal, status: 'pending', auto: false });
         // The reactive copy, so later status changes re-render.
         const approval = reply.approvals[reply.approvals.length - 1];
@@ -330,7 +399,7 @@ export const useAssistant = defineStore('assistant', () => {
     }
     const chosen = provider.value;
     const chosenModel = model.value || null;
-    const base = { pending: '', activities: [], approvals: [], usage: null, error: null };
+    const base = { pending: '', activities: [], approvals: [], step: 'thinking' as const, usage: null, error: null };
     messages.value.push({ ...base, id: nextId++, role: 'user', text, attachments: attachments.value.map(attachmentLabel), status: 'done', model: null });
     messages.value.push({ ...base, id: nextId++, role: 'assistant', text: '', attachments: [], status: 'streaming', model: chosenModel });
     // The reactive copy, so updates from the channel re-render.
@@ -381,6 +450,8 @@ export const useAssistant = defineStore('assistant', () => {
     access,
     effectiveAccess,
     autoApprove,
+    autoCommands,
+    commandRules,
     folderAvailable,
     accessLocked,
     detect,
@@ -389,6 +460,9 @@ export const useAssistant = defineStore('assistant', () => {
     setModel,
     setAccess,
     setAutoApprove,
+    setAutoCommands,
+    allowSimilar,
+    removeCommandRule,
     attachActiveFile,
     attachSelection,
     detach,

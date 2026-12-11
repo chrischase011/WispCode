@@ -79,6 +79,20 @@ function onAccess(event: Event): void {
   assistant.setAccess((event.target as HTMLSelectElement).value as AssistantAccess);
 }
 
+function onAutoCommands(event: Event): void {
+  const box = event.target as HTMLInputElement;
+  const next = box.checked;
+  box.checked = assistant.autoCommands;
+  void assistant.setAutoCommands(next);
+}
+
+function stepText(message: ChatMessage): string | null {
+  if (message.approvals.some((a) => a.status === 'pending')) return null;
+  if (message.step === 'running') return 'Running the command…';
+  if (message.step === 'writing' && message.pending) return null;
+  return 'Thinking…';
+}
+
 function onAutoApprove(event: Event): void {
   const box = event.target as HTMLInputElement;
   const next = box.checked;
@@ -215,9 +229,6 @@ onMounted(() => {
             <!-- eslint-disable-next-line vue/no-v-html -- sanitized by renderMarkdown -->
             <div v-if="message.text" class="reply" v-html="html(message)"></div>
             <p v-if="message.pending" class="streaming">{{ message.pending }}</p>
-            <p v-if="message.status === 'streaming' && !message.text && !message.pending" class="waiting">
-              <LoaderCircle class="spin" :size="13" :stroke-width="1.75" aria-hidden="true" />Waiting for {{ info.name }}…
-            </p>
             <p v-for="(activity, i) in message.activities" :key="i" class="activity">{{ activity }}</p>
             <div v-if="message.approvals.length > 0" class="approvals">
               <ApprovalCard
@@ -226,6 +237,7 @@ onMounted(() => {
                 :approval="a"
                 :blocked="assistant.blockedReason(a)"
                 @decide="assistant.decide(a, $event)"
+                @allow="assistant.allowSimilar(a)"
                 @undo="assistant.undo(a)"
               />
               <button v-if="pendingCount(message) > 1" type="button" class="btn accept-all" @click="assistant.acceptAll(message)">
@@ -235,6 +247,12 @@ onMounted(() => {
             <p v-if="message.error" class="problem" role="alert">
               <CircleAlert :size="13" :stroke-width="1.75" aria-hidden="true" /><span>{{ message.error }}</span>
             </p>
+            <template v-if="message.status === 'streaming'">
+              <p v-if="message.approvals.some((a) => a.status === 'pending')" class="waiting">Waiting for your approval</p>
+              <p v-else-if="stepText(message)" class="waiting">
+                <LoaderCircle class="spin" :size="13" :stroke-width="1.75" aria-hidden="true" />{{ stepText(message) }}
+              </p>
+            </template>
             <p v-if="message.status === 'cancelled'" class="activity">Stopped.</p>
             <div v-if="message.status === 'done' && message.text" class="meta">
               <span>{{ [message.model, usageText(message.usage)].filter(Boolean).join(' · ') }}</span>
@@ -300,6 +318,19 @@ onMounted(() => {
           <input type="checkbox" :checked="assistant.autoApprove" @change="onAutoApprove" />
           Accept changes without asking
         </label>
+        <label v-if="assistant.effectiveAccess === 'edit'" class="auto">
+          <input type="checkbox" :checked="assistant.autoCommands" @change="onAutoCommands" />
+          Also run commands without asking
+        </label>
+        <p v-if="assistant.effectiveAccess === 'edit' && assistant.commandRules.length > 0" class="rules">
+          <span>Allowed in this chat:</span>
+          <span v-for="rule in assistant.commandRules" :key="rule" class="rule">
+            <code>{{ rule }}</code>
+            <button type="button" class="chip-remove" :aria-label="`Stop allowing ${rule}`" @click="assistant.removeCommandRule(rule)">
+              <X :size="11" :stroke-width="1.75" aria-hidden="true" />
+            </button>
+          </span>
+        </p>
         <div class="row">
           <button type="button" class="icon-btn" title="Attach the open file" aria-label="Attach the open file" @click="assistant.attachActiveFile()">
             <Paperclip :size="14" :stroke-width="1.75" aria-hidden="true" />
@@ -694,6 +725,26 @@ onMounted(() => {
   input {
     margin: 0;
     accent-color: var(--ember);
+  }
+}
+
+.rules {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+}
+
+.rule {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--ink);
+
+  code {
+    font-family: var(--font-code);
   }
 }
 

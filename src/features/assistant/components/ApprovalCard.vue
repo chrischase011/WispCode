@@ -2,10 +2,13 @@
 import { FilePen, SquareTerminal } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 import type { Approval } from '@/stores/assistant';
+import { commandRule } from '../commands';
 import { diffPatch, diffTexts, type DiffPreview } from '../diff';
 
 const props = defineProps<{ approval: Approval; blocked: string | null }>();
-const emit = defineEmits<{ decide: [accept: boolean]; undo: [] }>();
+const emit = defineEmits<{ decide: [accept: boolean]; allow: []; undo: [] }>();
+
+const rule = computed(() => (props.approval.proposal.kind === 'command' ? commandRule(props.approval.proposal.command) : null));
 
 /** Rows shown before "Show more"; long diffs stay compact in the chat. */
 const COLLAPSED_ROWS = 40;
@@ -107,13 +110,16 @@ const marks: Record<string, string> = { add: '+', remove: '−', context: ' ', g
     </template>
 
     <p v-if="approval.status === 'pending' && approval.proposal.risky" class="note">
-      {{ approval.proposal.kind === 'command' ? 'This command can reach outside the folder, so it always asks, even with auto-approve on.' : 'Part of this change could not be previewed, so it always asks.' }}
+      {{ approval.proposal.kind === 'command' ? 'This command can reach outside the folder. Check it before you accept.' : 'Part of this change could not be previewed, so it always asks.' }}
     </p>
     <p v-if="approval.status === 'pending' && blocked" class="note is-blocked" role="status">{{ blocked }}</p>
 
     <footer class="foot">
       <template v-if="approval.status === 'pending'">
         <button type="button" class="btn btn--primary" :disabled="blocked !== null" @click="emit('decide', true)">Accept</button>
+        <button v-if="rule" type="button" class="btn" :title="`Also run later commands that start with ${rule}, in this chat`" @click="emit('allow')">
+          Accept and Allow <code>{{ rule }}</code>
+        </button>
         <button type="button" class="btn" @click="emit('decide', false)">Reject</button>
       </template>
       <template v-else>
@@ -266,10 +272,19 @@ const marks: Record<string, string> = { add: '+', remove: '−', context: ' ', g
 
 .foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   padding: 5px var(--space-2);
   border-top: 1px solid var(--line);
+}
+
+.foot code {
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-code);
 }
 
 .status {

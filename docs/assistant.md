@@ -38,6 +38,11 @@ The assistant can also ask to run a command. The request shows the command, and 
 - a Claude command, because Claude Code runs commands without a sandbox
 - a Codex command that asks for network access or extra permissions
 
+Commands have two options of their own, also for the current chat only:
+
+- **Accept and Allow** on a command card runs that command and every later command that starts with the same program and subcommand, such as `pnpm test` or `git status`. The button appears only for a single plain command. Commands with `;`, `&`, `|`, `>`, `<` or `$(` never match a rule, and programs that run any string they are given, such as `bash`, `powershell` or `cmd`, get no rule. Allowed rules are listed under the message box, and you can remove them there.
+- **Also run commands without asking** runs every command without asking, after a separate warning. Claude Code runs commands with your full permissions and no sandbox, so turn this on only for a project and a task you trust.
+
 ## Limits
 
 - Codex editing has not yet been tested against a real Codex install.
