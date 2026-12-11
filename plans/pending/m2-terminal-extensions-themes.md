@@ -1,6 +1,6 @@
 # Milestone 2: Themes, terminal, built-in extensions
 
-Status: decisions locked 2026-12-11; execution starts after Milestone 1 closes (finish review and DESIGN.md).
+Status: in progress. M1 closed except the finish re-review verdict, which needs manual captures (light, welcome, palette, dirty tab, minimum size).
 
 Goal: WispCode ships theme selection with user-made themes, an integrated terminal, and its first
 built-in extensions: IntelliSense for TypeScript, JavaScript, React, Vue, Rust, PHP, C# and
@@ -132,7 +132,7 @@ asks before every shell command.
 ## Progress
 | Phase | Status |
 | --- | --- |
-| 1 Themes | not started |
+| 1 Themes | done 2026-12-11: format, 4 built-ins, themes folder with live reload, picker with preview, visual editor; verified live (user theme, live edit, broken file, High Contrast Dark). Visual editor not yet clicked through in the app. |
 | 2 Terminal | not started |
 | 3 Workspace trust | not started |
 | 4 Extension model | not started |

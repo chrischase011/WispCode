@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, watch } from 'vue';
 
-export type SidebarView = 'explorer' | 'settings';
+export type SidebarView = 'explorer' | 'settings' | 'themeEditor';
 
 const STORAGE_KEY = 'wisp.layout.v1';
 export const SIDEBAR_MIN = 180;
@@ -41,6 +41,7 @@ export const useLayout = defineStore('layout', () => {
   const sidebarWidth = ref(stored.sidebarWidth);
   const view = ref<SidebarView>(stored.view);
   const paletteOpen = ref(false);
+  const themePickerOpen = ref(false);
 
   watch([sidebarVisible, sidebarWidth, view], () => {
     const value: StoredLayout = { sidebarVisible: sidebarVisible.value, sidebarWidth: sidebarWidth.value, view: view.value };
@@ -70,5 +71,5 @@ export const useLayout = defineStore('layout', () => {
     sidebarVisible.value = true;
   }
 
-  return { sidebarVisible, sidebarWidth, view, paletteOpen, setSidebarWidth, toggleView, showView };
+  return { sidebarVisible, sidebarWidth, view, paletteOpen, themePickerOpen, setSidebarWidth, toggleView, showView };
 });

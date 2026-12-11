@@ -106,10 +106,11 @@ onMounted(async () => {
     return;
   }
   if (!container.value) return;
+  api.applyEditorTheme(settings.theme);
   editor = api.monaco.editor.create(container.value, {
     ...baseOptions(),
     model: null,
-    theme: api.themeName(settings.resolvedScheme),
+    theme: api.EDITOR_THEME,
   });
   disposables.push(editor.onDidChangeCursorSelection(updateCursor));
   show(documents.activePath);
@@ -139,9 +140,9 @@ watch(
 );
 
 watch(
-  () => settings.resolvedScheme,
-  (scheme) => {
-    if (api) api.monaco.editor.setTheme(api.themeName(scheme));
+  () => settings.theme,
+  (theme) => {
+    api?.applyEditorTheme(theme);
   },
 );
 

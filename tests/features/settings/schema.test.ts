@@ -21,6 +21,16 @@ describe('validateSettings', () => {
     expect(rejected.sort()).toEqual(['editor.minimap', 'editor.tabSize', 'workbench.theme']);
   });
 
+  it('accepts theme ids and migrates the old scheme values', () => {
+    expect(validateSettings({ 'workbench.theme': 'contrast-dark' }).settings['workbench.theme']).toBe('contrast-dark');
+    expect(validateSettings({ 'workbench.theme': 'user:Night Shift' }).settings['workbench.theme']).toBe('user:Night Shift');
+    expect(validateSettings({ 'workbench.theme': 'dark' }).settings['workbench.theme']).toBe('graphite-dark');
+    expect(validateSettings({ 'workbench.preferredLightTheme': 'light' }).settings['workbench.preferredLightTheme']).toBe('graphite-light');
+    for (const bad of ['user:../x', 'user:a/b', 'user:', 'user:a\u0001']) {
+      expect(validateSettings({ 'workbench.theme': bad }).rejected, bad).toEqual(['workbench.theme']);
+    }
+  });
+
   it('rounds stepped numbers', () => {
     expect(validateSettings({ 'editor.fontSize': 13.6 }).settings['editor.fontSize']).toBe(14);
   });

@@ -4,10 +4,15 @@
  * newer version survives a round trip through this one.
  */
 
-export type ThemePreference = 'system' | 'dark' | 'light';
+import { isBuiltinThemeId } from '@/themes/builtin';
+
+/** `system`, a built-in id, or `user:<file name>`. */
+export type ThemePreference = string;
 
 export interface Settings {
   'workbench.theme': ThemePreference;
+  'workbench.preferredDarkTheme': string;
+  'workbench.preferredLightTheme': string;
   'editor.fontFamily': string;
   'editor.fontSize': number;
   'editor.lineHeight': number;
@@ -29,6 +34,8 @@ export const DEFAULT_FONT_FAMILY =
 
 export const defaults: Settings = {
   'workbench.theme': 'system',
+  'workbench.preferredDarkTheme': 'graphite-dark',
+  'workbench.preferredLightTheme': 'graphite-light',
   'editor.fontFamily': DEFAULT_FONT_FAMILY,
   'editor.fontSize': 14,
   'editor.lineHeight': 1.55,
@@ -64,8 +71,24 @@ const text =
   (value) =>
     typeof value === 'string' && value.length <= maxLength ? value : undefined;
 
+const USER_THEME_ID = /^user:[^/\\:*?"<>|]{1,80}$/u;
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i++) if (value.charCodeAt(i) < 0x20) return true;
+  return false;
+}
+
+const themeId: Validator<string> = (value) => {
+  if (typeof value !== 'string') return undefined;
+  // 0.1 stored the scheme name.
+  if (value === 'dark') return 'graphite-dark';
+  if (value === 'light') return 'graphite-light';
+  return isBuiltinThemeId(value) || (USER_THEME_ID.test(value) && !hasControlCharacter(value)) ? value : undefined;
+};
+
 const validators: { [K in SettingKey]: Validator<Settings[K]> } = {
-  'workbench.theme': oneOf('system', 'dark', 'light'),
+  'workbench.theme': (value) => (value === 'system' ? 'system' : themeId(value)),
+  'workbench.preferredDarkTheme': themeId,
+  'workbench.preferredLightTheme': themeId,
   'editor.fontFamily': (value) => {
     const v = text(300)(value)?.trim();
     return v ? v : undefined;

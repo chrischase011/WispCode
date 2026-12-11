@@ -40,7 +40,7 @@ import 'monaco-editor/features/wordOperations/register';
 import 'monaco-editor/features/wordPartOperations/register';
 import 'monaco-editor/languages/definitions/register.all';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
-import { palettes, type Palette } from '@/themes/palette';
+import type { Theme } from '@/themes/palette';
 
 globalThis.MonacoEnvironment = {
   getWorker: () => new EditorWorker(),
@@ -60,10 +60,12 @@ function toHexColor(color: string): string {
   return `#${hex(r)}${hex(g)}${hex(b)}${hex(a * 255)}`;
 }
 
-function themeFor(p: Palette): monaco.editor.IStandaloneThemeData {
+function themeFor(theme: Theme): monaco.editor.IStandaloneThemeData {
+  const p = theme.palette;
   const s = p.syntax;
+  const high = theme.contrast === 'high';
   return {
-    base: p.scheme === 'dark' ? 'vs-dark' : 'vs',
+    base: p.scheme === 'dark' ? (high ? 'hc-black' : 'vs-dark') : high ? 'hc-light' : 'vs',
     inherit: true,
     rules: [
       { token: '', foreground: strip(p.ink) },
@@ -143,7 +145,7 @@ function themeFor(p: Palette): monaco.editor.IStandaloneThemeData {
       'focusBorder': p.ember,
       'scrollbar.shadow': '#00000000',
       'scrollbarSlider.background': toHexColor(p.active),
-      'scrollbarSlider.hoverBackground': toHexColor(p.scheme === 'dark' ? 'rgba(235, 229, 218, 0.18)' : 'rgba(42, 39, 35, 0.18)'),
+      'scrollbarSlider.hoverBackground': p.lineStrong,
       'scrollbarSlider.activeBackground': toHexColor(p.emberWash),
       'menu.background': p.raised,
       'menu.foreground': p.ink,
@@ -155,12 +157,13 @@ function themeFor(p: Palette): monaco.editor.IStandaloneThemeData {
   };
 }
 
-monaco.editor.defineTheme('wisp-dark', themeFor(palettes.dark));
-monaco.editor.defineTheme('wisp-light', themeFor(palettes.light));
-
-export function themeName(scheme: 'dark' | 'light'): string {
-  return scheme === 'dark' ? 'wisp-dark' : 'wisp-light';
+// One Monaco theme name, redefined in place, so theme edits apply live.
+export function applyEditorTheme(theme: Theme): void {
+  monaco.editor.defineTheme(EDITOR_THEME, themeFor(theme));
+  monaco.editor.setTheme(EDITOR_THEME);
 }
+
+export const EDITOR_THEME = 'wisp';
 
 /** Human-readable language name for the status bar. */
 export function languageName(languageId: string): string {

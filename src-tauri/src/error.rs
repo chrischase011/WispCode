@@ -28,6 +28,8 @@ pub enum AppError {
     Encoding,
     #[error("That is a folder, not a file.")]
     IsDirectory,
+    #[error("A file with that name already exists.")]
+    AlreadyExists,
     #[error("Settings could not be saved: {0}")]
     InvalidSettings(String),
     #[error("A file system error occurred ({0}).")]
@@ -51,6 +53,7 @@ impl AppError {
             Self::TooLarge { .. } => "tooLarge",
             Self::Encoding => "encoding",
             Self::IsDirectory => "isDirectory",
+            Self::AlreadyExists => "alreadyExists",
             Self::InvalidSettings(_) => "invalidSettings",
             Self::Io(_) => "io",
             Self::Internal => "internal",

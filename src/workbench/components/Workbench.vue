@@ -12,6 +12,8 @@ import StatusBar from './StatusBar.vue';
 // Opened on demand; not needed for first paint.
 const SettingsPane = defineAsyncComponent(() => import('@/features/settings/components/SettingsPane.vue'));
 const CommandPalette = defineAsyncComponent(() => import('@/features/command-palette/components/CommandPalette.vue'));
+const ThemeEditor = defineAsyncComponent(() => import('@/features/themes/components/ThemeEditor.vue'));
+const ThemePicker = defineAsyncComponent(() => import('@/features/themes/components/ThemePicker.vue'));
 
 const layout = useLayout();
 </script>
@@ -24,10 +26,11 @@ const layout = useLayout();
         v-show="layout.sidebarVisible"
         class="sidebar"
         :style="{ width: `${layout.sidebarWidth}px` }"
-        :aria-label="layout.view === 'explorer' ? 'Explorer' : 'Settings'"
+        :aria-label="{ explorer: 'Explorer', settings: 'Settings', themeEditor: 'Theme editor' }[layout.view]"
       >
         <ExplorerPane v-if="layout.view === 'explorer'" />
-        <SettingsPane v-else />
+        <SettingsPane v-else-if="layout.view === 'settings'" />
+        <ThemeEditor v-else />
         <Sash
           :value="layout.sidebarWidth"
           :min="SIDEBAR_MIN"
@@ -41,6 +44,7 @@ const layout = useLayout();
     </div>
     <StatusBar />
     <CommandPalette v-if="layout.paletteOpen" />
+    <ThemePicker v-if="layout.themePickerOpen" />
     <ConfirmDialog />
     <NoticeStack />
   </div>

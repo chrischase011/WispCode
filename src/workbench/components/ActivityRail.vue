@@ -19,7 +19,8 @@ function shortcut(commandId: string): string {
 }
 
 function isActive(view: SidebarView): boolean {
-  return layout.sidebarVisible && layout.view === view;
+  const current = layout.view === 'themeEditor' ? 'settings' : layout.view;
+  return layout.sidebarVisible && current === view;
 }
 </script>
 
@@ -43,6 +44,10 @@ function isActive(view: SidebarView): boolean {
 </template>
 
 <style scoped lang="scss">
+:global([data-contrast='high']) .rail {
+  border-right: 1px solid var(--line);
+}
+
 .rail {
   display: flex;
   flex-direction: column;

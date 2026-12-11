@@ -57,8 +57,15 @@ export type IpcErrorKind =
   | 'tooLarge'
   | 'encoding'
   | 'isDirectory'
+  | 'alreadyExists'
   | 'invalidSettings'
   | 'io'
   | 'internal'
   | 'unavailable'
   | 'unknown';
+
+export interface ThemeFileEntry {
+  fileName: string;
+  content: string | null;
+  error: string | null;
+}

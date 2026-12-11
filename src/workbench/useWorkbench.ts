@@ -7,6 +7,7 @@ import { useExplorer } from '@/stores/explorer';
 import { useLayout } from '@/stores/layout';
 import { useNotices } from '@/stores/notices';
 import { useSettings } from '@/stores/settings';
+import { useThemes } from '@/stores/themes';
 import { useWorkspace } from '@/stores/workspace';
 import { useDialog } from '@/stores/dialog';
 import { loadTabs, saveTabs } from './session';
@@ -21,6 +22,7 @@ export function useWorkbench() {
   const explorer = useExplorer();
   const layout = useLayout();
   const settings = useSettings();
+  const themes = useThemes();
   const notices = useNotices();
   const dialog = useDialog();
 
@@ -49,8 +51,15 @@ export function useWorkbench() {
     await workspace.close();
   }
 
+  async function newThemeFromCurrent(): Promise<void> {
+    const id = await themes.createFrom(settings.theme, `${settings.theme.name} Copy`);
+    settings.update('workbench.theme', id);
+    notices.info(`Created ${id.slice('user:'.length)}.json in your themes folder. Edits there apply as you save.`);
+  }
+
   async function startup(): Promise<void> {
-    await settings.load();
+    await Promise.all([settings.load(), themes.load()]);
+    void themes.startWatching();
     if (!isDesktop()) {
       notices.warning('WispCode is running outside the desktop app. Files cannot be opened here.');
       return;
@@ -67,6 +76,13 @@ export function useWorkbench() {
       ([paths, active]) => {
         const folder = workspace.info?.displayPath;
         if (folder) saveTabs(folder, paths, active);
+      },
+    );
+
+    watch(
+      () => themes.broken.find((b) => b.id === settings.values['workbench.theme']),
+      (problem) => {
+        if (problem) notices.warning(`The theme in ${problem.fileName} has errors, so a built-in theme is shown.`, { detail: problem.errors.join('\n') });
       },
     );
 
@@ -146,8 +162,10 @@ export function useWorkbench() {
       commands.register({ id: 'view.settings', title: 'Open Settings', category: 'Preferences', keybinding: 'Mod+,', run: () => { layout.showView('settings'); } }),
       commands.register({ id: 'explorer.refresh', title: 'Refresh Explorer', category: 'Explorer', enabled: hasFolder, run: () => explorer.refresh() }),
       commands.register({ id: 'explorer.collapseAll', title: 'Collapse Folders in Explorer', category: 'Explorer', enabled: hasFolder, run: () => { explorer.collapseAll(); } }),
-      commands.register({ id: 'theme.dark', title: 'Use Dark Theme', category: 'Preferences', enabled: () => settings.values['workbench.theme'] !== 'dark', run: () => { settings.update('workbench.theme', 'dark'); } }),
-      commands.register({ id: 'theme.light', title: 'Use Light Theme', category: 'Preferences', enabled: () => settings.values['workbench.theme'] !== 'light', run: () => { settings.update('workbench.theme', 'light'); } }),
+      commands.register({ id: 'theme.select', title: 'Select Color Theme', category: 'Preferences', run: () => { layout.themePickerOpen = true; } }),
+      commands.register({ id: 'theme.edit', title: 'Edit Current Theme', category: 'Preferences', run: () => { layout.showView('themeEditor'); } }),
+      commands.register({ id: 'theme.openFolder', title: 'Open Themes Folder', category: 'Preferences', enabled: isDesktop, run: () => themes.openFolder() }),
+      commands.register({ id: 'theme.newFromCurrent', title: 'New Theme from Current', category: 'Preferences', enabled: isDesktop, run: newThemeFromCurrent }),
       commands.register({ id: 'theme.system', title: 'Match System Theme', category: 'Preferences', enabled: () => settings.values['workbench.theme'] !== 'system', run: () => { settings.update('workbench.theme', 'system'); } }),
       commands.register({ id: 'editor.fontBigger', title: 'Increase Editor Font Size', category: 'Preferences', keybinding: 'Mod+=', run: () => { settings.update('editor.fontSize', settings.values['editor.fontSize'] + 1); } }),
       commands.register({ id: 'editor.fontSmaller', title: 'Decrease Editor Font Size', category: 'Preferences', keybinding: 'Mod+-', run: () => { settings.update('editor.fontSize', settings.values['editor.fontSize'] - 1); } }),

@@ -193,6 +193,10 @@ function onDrop(index: number): void {
   scrollbar-width: none;
 }
 
+:global([data-contrast='high']) .strip {
+  border-bottom: 1px solid var(--line);
+}
+
 .strip::-webkit-scrollbar {
   display: none;
 }

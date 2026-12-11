@@ -6,6 +6,7 @@ import type {
   RecentWorkspace,
   SettingsLoad,
   TextFile,
+  ThemeFileEntry,
   WorkspaceInfo,
 } from '@/types/ipc';
 
@@ -32,6 +33,7 @@ const KNOWN_KINDS = new Set<string>([
   'tooLarge',
   'encoding',
   'isDirectory',
+  'alreadyExists',
   'invalidSettings',
   'io',
   'internal',
@@ -80,4 +82,9 @@ export const ipc = {
 
   settingsLoad: () => call<SettingsLoad>('settings_load'),
   settingsSave: (settings: Record<string, unknown>) => call<null>('settings_save', { settings }),
+
+  themesList: () => call<ThemeFileEntry[]>('themes_list'),
+  themesWatch: () => call<boolean>('themes_watch'),
+  themesSave: (fileName: string, content: string, createNew: boolean) => call<null>('themes_save', { fileName, content, createNew }),
+  themesOpenFolder: () => call<null>('themes_open_folder'),
 };

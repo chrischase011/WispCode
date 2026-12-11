@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { ipc } from '@/services/ipc';
 import { useNotices } from '@/stores/notices';
 import {
@@ -11,7 +11,9 @@ import {
   type SettingKey,
   type Settings,
 } from '@/features/settings/schema';
-import { applyPalette, palettes, type Palette } from '@/themes/palette';
+import { useThemes } from '@/stores/themes';
+import { defaultThemeFor } from '@/themes/builtin';
+import { applyTheme as paintTheme, type Theme } from '@/themes/palette';
 
 const SAVE_DELAY_MS = 400;
 
@@ -26,18 +28,33 @@ export const useSettings = defineStore('settings', () => {
     systemDark.value = event.matches;
   });
 
-  const resolvedScheme = computed<'dark' | 'light'>(() => {
-    const preference = values.value['workbench.theme'];
-    if (preference === 'system') return systemDark.value ? 'dark' : 'light';
-    return preference;
+  const themes = useThemes();
+  // Picker preview, never saved.
+  const preview = shallowRef<Theme | null>(null);
+
+  // A missing theme (deleted file) falls back to the built-in for the system scheme.
+  const theme = computed<Theme>(() => {
+    if (preview.value) return preview.value;
+    const choice = values.value['workbench.theme'];
+    const id =
+      choice === 'system'
+        ? values.value[systemDark.value ? 'workbench.preferredDarkTheme' : 'workbench.preferredLightTheme']
+        : choice;
+    return themes.find(id) ?? defaultThemeFor(systemDark.value ? 'dark' : 'light');
   });
-  const palette = shallowRef<Palette>(palettes[resolvedScheme.value]);
+  const resolvedScheme = computed(() => theme.value.palette.scheme);
+  const palette = computed(() => theme.value.palette);
 
   const hiddenNames = computed(() => parseHiddenNames(values.value['explorer.hiddenNames']));
 
   function applyTheme(): void {
-    palette.value = palettes[resolvedScheme.value];
-    applyPalette(palette.value);
+    paintTheme(theme.value);
+  }
+
+  watch(theme, applyTheme);
+
+  function setPreview(next: Theme | null): void {
+    preview.value = next;
   }
 
   async function load(): Promise<void> {
@@ -85,7 +102,6 @@ export const useSettings = defineStore('settings', () => {
     if (valid === undefined) return false;
     if (values.value[key] === valid) return true;
     values.value = { ...values.value, [key]: valid };
-    if (key === 'workbench.theme') applyTheme();
     scheduleSave();
     return true;
   }
@@ -99,8 +115,10 @@ export const useSettings = defineStore('settings', () => {
   return {
     values,
     loaded,
+    theme,
     resolvedScheme,
     palette,
+    setPreview,
     hiddenNames,
     load,
     update,

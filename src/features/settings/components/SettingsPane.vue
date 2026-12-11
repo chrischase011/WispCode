@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { CircleAlert } from 'lucide-vue-next';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import { commands } from '@/services/commands';
 import { useDialog } from '@/stores/dialog';
 import { useSettings } from '@/stores/settings';
+import { useThemes } from '@/stores/themes';
 import { DEFAULT_FONT_FAMILY, type SettingKey } from '../schema';
 
 const settings = useSettings();
+const themes = useThemes();
 const dialog = useDialog();
 const invalid = ref(new Set<SettingKey>());
 
@@ -50,11 +53,14 @@ async function resetAll(): Promise<void> {
   }
 }
 
-const themes = [
-  { value: 'system', label: 'System' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'light', label: 'Light' },
-] as const;
+// A chosen theme whose file is broken or gone still shows in the list.
+const missingChoice = computed(() => {
+  const id = settings.values['workbench.theme'];
+  return id === 'system' || themes.find(id) ? null : id.replace(/^user:/, '');
+});
+const followsSystem = computed(() => settings.values['workbench.theme'] === 'system');
+const darkThemes = computed(() => themes.all.filter((t) => t.palette.scheme === 'dark'));
+const lightThemes = computed(() => themes.all.filter((t) => t.palette.scheme === 'light'));
 </script>
 
 <template>
@@ -67,20 +73,43 @@ const themes = [
       <fieldset class="group">
         <legend>Appearance</legend>
         <div class="setting">
-          <span id="theme-label" class="label">Theme</span>
-          <div class="segmented" role="radiogroup" aria-labelledby="theme-label">
-            <label v-for="t in themes" :key="t.value" :class="{ 'is-on': settings.values['workbench.theme'] === t.value }">
-              <input
-                type="radio"
-                name="theme"
-                :value="t.value"
-                :checked="settings.values['workbench.theme'] === t.value"
-                @change="commit('workbench.theme', t.value)"
-              />
-              {{ t.label }}
-            </label>
+          <label class="label" for="s-theme">Color theme</label>
+          <select id="s-theme" class="field" :value="settings.values['workbench.theme']" @change="onSelect('workbench.theme', $event)">
+            <option value="system">Match system</option>
+            <option v-if="missingChoice" :value="settings.values['workbench.theme']" disabled>{{ missingChoice }} (unavailable)</option>
+            <optgroup label="Built-in">
+              <option v-for="t in themes.builtin" :key="t.id" :value="t.id">{{ t.name }}</option>
+            </optgroup>
+            <optgroup v-if="themes.user.length > 0" label="Your themes">
+              <option v-for="t in themes.user" :key="t.id" :value="t.id">{{ t.name }}</option>
+            </optgroup>
+          </select>
+        </div>
+        <div v-if="followsSystem" class="row">
+          <div class="setting">
+            <label class="label" for="s-theme-dark">When dark</label>
+            <select id="s-theme-dark" class="field" :value="settings.values['workbench.preferredDarkTheme']" @change="onSelect('workbench.preferredDarkTheme', $event)">
+              <option v-for="t in darkThemes" :key="t.id" :value="t.id">{{ t.name }}</option>
+            </select>
+          </div>
+          <div class="setting">
+            <label class="label" for="s-theme-light">When light</label>
+            <select id="s-theme-light" class="field" :value="settings.values['workbench.preferredLightTheme']" @change="onSelect('workbench.preferredLightTheme', $event)">
+              <option v-for="t in lightThemes" :key="t.id" :value="t.id">{{ t.name }}</option>
+            </select>
           </div>
         </div>
+        <div class="actions">
+          <button type="button" class="btn" @click="commands.execute('theme.edit')">Edit colors</button>
+          <button type="button" class="btn" :disabled="!commands.isEnabled('theme.newFromCurrent')" @click="commands.execute('theme.newFromCurrent')">New theme from current</button>
+          <button type="button" class="btn" :disabled="!commands.isEnabled('theme.openFolder')" @click="commands.execute('theme.openFolder')">Open themes folder</button>
+        </div>
+        <ul v-if="themes.broken.length > 0" class="problems" aria-label="Themes that could not be loaded">
+          <li v-for="b in themes.broken" :key="b.id" class="error">
+            <CircleAlert :size="14" :stroke-width="1.75" aria-hidden="true" />
+            <span><span class="mono">{{ b.fileName }}</span>: {{ b.errors[0] }}</span>
+          </li>
+        </ul>
       </fieldset>
 
       <fieldset class="group">
@@ -302,36 +331,19 @@ input[type='radio'] {
   margin: 0;
 }
 
-.segmented {
-  display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  align-self: flex-start;
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
-.segmented label {
-  position: relative;
-  padding: 3px var(--space-3);
-  border-radius: 3px;
-  color: var(--ink-muted);
-}
-
-.segmented label.is-on {
-  background: var(--ground-active);
-  color: var(--ink);
-}
-
-.segmented input {
-  position: absolute;
-  opacity: 0;
-  inset: 0;
+.problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
   margin: 0;
-}
-
-.segmented label:has(input:focus-visible) {
-  outline: 2px solid var(--ember);
-  outline-offset: -2px;
+  padding: 0;
+  list-style: none;
 }
 
 .footer {
