@@ -45,5 +45,5 @@ Commands have two options of their own, also for the current chat only:
 
 ## Limits
 
-- Codex editing has not yet been tested against a real Codex install.
+- Codex folder access is experimental. It follows the documented Codex app-server protocol but has not been tested widely.
 - Diffs show in the chat only. There is no side-by-side view yet.

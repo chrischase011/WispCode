@@ -30,6 +30,9 @@ const ACCESS_LABELS: Record<AssistantAccess, string> = {
   edit: 'Read and edit this folder',
 };
 const levels = computed(() => ACCESS_LEVELS[assistant.provider]);
+/** Codex folder access has not been tested against a real Codex install yet. */
+const experimental = computed(() => assistant.provider === 'codex');
+const accessLabel = (level: AssistantAccess): string => (experimental.value && level !== 'attach' ? `${ACCESS_LABELS[level]} (experimental)` : ACCESS_LABELS[level]);
 const folderName = computed(() => workspace.info?.name ?? 'this folder');
 const disclosure = computed(() => {
   const n = assistant.attachments.length;
@@ -45,7 +48,7 @@ const accessHint = computed(() => {
     case 'read':
       return `${info.value.name} can list and read files here. It cannot change files or run commands. Files that may hold secrets are blocked.`;
     case 'edit':
-      return `${info.value.name} can read files here, propose changes and ask to run commands. Nothing is written or run until you accept it.`;
+      return `${info.value.name} can read files here, propose changes and ask to run commands. Nothing is written or run until you accept it.${experimental.value ? ' Experimental: Codex folder access is new and has not been tested widely.' : ''}`;
     default:
       return `${info.value.name} sees only the files you attach.`;
   }
@@ -297,7 +300,7 @@ onMounted(() => {
             :disabled="!assistant.folderAvailable || assistant.accessLocked"
             @change="onAccess"
           >
-            <option v-for="level in levels" :key="level" :value="level">{{ ACCESS_LABELS[level] }}</option>
+            <option v-for="level in levels" :key="level" :value="level">{{ accessLabel(level) }}</option>
           </select>
           <select
             class="field model"
