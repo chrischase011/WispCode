@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Resize handle: drag, arrow keys, or double-click for the default size. `horizontal` resizes a panel below it. */
+/** Resize handle: drag, arrow keys, or double-click for the default size. `horizontal` resizes a panel below it; `edge="start"` one to its right. */
 const props = withDefaults(
   defineProps<{
     value: number;
@@ -8,8 +8,9 @@ const props = withDefaults(
     defaultValue: number;
     label: string;
     orientation?: 'vertical' | 'horizontal';
+    edge?: 'end' | 'start';
   }>(),
-  { orientation: 'vertical' },
+  { orientation: 'vertical', edge: 'end' },
 );
 
 const emit = defineEmits<{ resize: [value: number] }>();
@@ -17,7 +18,10 @@ const emit = defineEmits<{ resize: [value: number] }>();
 let start = 0;
 const horizontal = () => props.orientation === 'horizontal';
 // A panel below the handle grows as the pointer moves up.
-const offset = (event: PointerEvent) => (horizontal() ? start - event.clientY : event.clientX - start);
+const offset = (event: PointerEvent) => {
+  if (horizontal()) return start - event.clientY;
+  return props.edge === 'start' ? start - event.clientX : event.clientX - start;
+};
 let startValue = 0;
 
 function onPointerDown(event: PointerEvent): void {
@@ -42,7 +46,7 @@ function onPointerUp(event: PointerEvent): void {
 
 function onKeyDown(event: KeyboardEvent): void {
   const step = event.shiftKey ? 48 : 12;
-  const [less, more] = horizontal() ? ['ArrowDown', 'ArrowUp'] : ['ArrowLeft', 'ArrowRight'];
+  const [less, more] = horizontal() ? ['ArrowDown', 'ArrowUp'] : props.edge === 'start' ? ['ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight'];
   if (event.key === less) emit('resize', props.value - step);
   else if (event.key === more) emit('resize', props.value + step);
   else if (event.key === 'Home') emit('resize', props.min);
@@ -55,7 +59,7 @@ function onKeyDown(event: KeyboardEvent): void {
 <template>
   <div
     class="sash"
-    :class="orientation"
+    :class="[orientation, { 'at-start': edge === 'start' }]"
     role="separator"
     tabindex="0"
     :aria-orientation="orientation"
@@ -82,6 +86,11 @@ function onKeyDown(event: KeyboardEvent): void {
   z-index: 5;
   cursor: col-resize;
   touch-action: none;
+}
+
+.sash.at-start {
+  right: auto;
+  left: -3px;
 }
 
 .sash.horizontal {

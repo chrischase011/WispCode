@@ -13,7 +13,7 @@ export interface MenuEntry {
   checked?: MenuToggle;
 }
 
-export type MenuToggle = 'sidebar' | 'panel' | 'focus' | 'breadcrumbs' | 'wordWrap' | 'minimap' | 'autoSave';
+export type MenuToggle = 'sidebar' | 'panel' | 'assistant' | 'focus' | 'breadcrumbs' | 'wordWrap' | 'minimap' | 'autoSave';
 
 export interface MenuDefinition {
   id: string;
@@ -72,9 +72,9 @@ export const MENUS: MenuDefinition[] = [
       { command: 'view.search', label: 'Search' },
       { command: 'view.changes', label: 'Changes' },
       { command: 'view.extensions', label: 'Extensions' },
-      { command: 'view.assistant', label: 'Assistant' },
       { command: 'view.toggleSidebar', label: 'Side Bar', checked: 'sidebar', separated: true },
       { command: 'view.togglePanel', label: 'Panel', checked: 'panel' },
+      { command: 'view.assistant', label: 'Assistant', checked: 'assistant' },
       { command: 'terminal.toggle', label: 'Terminal' },
       { command: 'output.toggle', label: 'Output' },
       { command: 'view.focusMode', label: 'Focus Mode', checked: 'focus' },

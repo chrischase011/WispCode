@@ -4,7 +4,8 @@ import Sash from '@/components/ui/Sash.vue';
 import ExplorerPane from '@/features/explorer/components/ExplorerPane.vue';
 import EditorArea from '@/features/editor/components/EditorArea.vue';
 import { usePrompt } from '@/stores/prompt';
-import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, useLayout } from '@/stores/layout';
+import { ASSISTANT_DEFAULT, ASSISTANT_MAX, ASSISTANT_MIN, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, useLayout } from '@/stores/layout';
+import { useSettings } from '@/stores/settings';
 import { useTerminals } from '@/stores/terminals';
 import ConfirmDialog from './ConfirmDialog.vue';
 import NoticeStack from './NoticeStack.vue';
@@ -32,9 +33,11 @@ const BottomPanel = defineAsyncComponent(() => import('./BottomPanel.vue'));
 const layout = useLayout();
 const terminals = useTerminals();
 const prompt = usePrompt();
+const settings = useSettings();
 
 const sidebarShown = computed(() => layout.sidebarVisible && !layout.focusMode);
 const panelShown = computed(() => layout.panelVisible && !layout.focusMode);
+const assistantShown = computed(() => layout.assistantVisible && !layout.focusMode && settings.values['assistant.enabled']);
 // The panel stays mounted while hidden once terminals exist, so shells keep running.
 const panelMounted = computed(() => terminals.tabs.length > 0 || layout.panelVisible);
 
@@ -43,7 +46,6 @@ const viewNames: Record<string, string> = {
   search: 'Search',
   changes: 'Changes',
   extensions: 'Extensions',
-  assistant: 'Assistant',
   settings: 'Settings',
   themeEditor: 'Theme editor',
 };
@@ -60,7 +62,6 @@ const viewNames: Record<string, string> = {
           <SearchView v-else-if="layout.view === 'search'" />
           <ChangesView v-else-if="layout.view === 'changes'" />
           <ExtensionsView v-else-if="layout.view === 'extensions'" />
-          <AssistantView v-else-if="layout.view === 'assistant'" />
           <SettingsPane v-else-if="layout.view === 'settings'" />
           <ThemeEditor v-else />
         </div>
@@ -78,6 +79,18 @@ const viewNames: Record<string, string> = {
         <EditorArea class="editor" />
         <BottomPanel v-if="panelMounted" v-show="panelShown" />
       </div>
+      <aside v-if="assistantShown" class="assistant" :style="{ width: `${layout.assistantWidth}px` }" aria-label="Assistant">
+        <AssistantView />
+        <Sash
+          :value="layout.assistantWidth"
+          :min="ASSISTANT_MIN"
+          :max="ASSISTANT_MAX"
+          :default-value="ASSISTANT_DEFAULT"
+          edge="start"
+          label="Resize assistant"
+          @resize="layout.setAssistantWidth"
+        />
+      </aside>
     </div>
     <StatusBar v-show="!layout.focusMode" />
     <CommandPalette v-if="layout.paletteOpen" />
@@ -113,6 +126,14 @@ const viewNames: Record<string, string> = {
   min-width: 0;
   background: var(--ground-side);
   border-right: 1px solid var(--line);
+}
+
+.assistant {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  background: var(--ground-side);
+  border-left: 1px solid var(--line);
 }
 
 .view {

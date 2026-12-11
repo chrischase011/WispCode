@@ -12,6 +12,7 @@ const settings = useSettings();
 function toggleState(toggle: MenuToggle): boolean {
   if (toggle === 'sidebar') return layout.sidebarVisible;
   if (toggle === 'panel') return layout.panelVisible;
+  if (toggle === 'assistant') return layout.assistantVisible && settings.values['assistant.enabled'];
   if (toggle === 'focus') return layout.focusMode;
   if (toggle === 'breadcrumbs') return layout.breadcrumbs;
   if (toggle === 'wordWrap') return settings.values['editor.wordWrap'] === 'on';

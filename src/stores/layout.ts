@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, watch } from 'vue';
 
-export type SidebarView = 'explorer' | 'search' | 'changes' | 'extensions' | 'assistant' | 'settings' | 'themeEditor';
+export type SidebarView = 'explorer' | 'search' | 'changes' | 'extensions' | 'settings' | 'themeEditor';
 export type PanelView = 'terminal' | 'output';
 
 const STORAGE_KEY = 'wisp.layout.v2';
@@ -12,8 +12,11 @@ export const SIDEBAR_DEFAULT = 264;
 export const PANEL_MIN = 100;
 export const PANEL_MAX = 900;
 export const PANEL_DEFAULT = 240;
+export const ASSISTANT_MIN = 280;
+export const ASSISTANT_MAX = 720;
+export const ASSISTANT_DEFAULT = 360;
 
-const VIEWS: readonly SidebarView[] = ['explorer', 'search', 'changes', 'extensions', 'assistant', 'settings'];
+const VIEWS: readonly SidebarView[] = ['explorer', 'search', 'changes', 'extensions', 'settings'];
 
 export interface StoredLayout {
   sidebarVisible: boolean;
@@ -22,6 +25,7 @@ export interface StoredLayout {
   panelHeight: number;
   panelView: PanelView;
   breadcrumbs: boolean;
+  assistantWidth: number;
 }
 
 function clampWidth(width: number): number {
@@ -32,6 +36,10 @@ function clampPanel(height: number): number {
   return Math.round(Math.min(PANEL_MAX, Math.max(PANEL_MIN, height)));
 }
 
+function clampAssistant(width: number): number {
+  return Math.round(Math.min(ASSISTANT_MAX, Math.max(ASSISTANT_MIN, width)));
+}
+
 export function parseStoredLayout(raw: string | null): StoredLayout {
   const fallback: StoredLayout = {
     sidebarVisible: true,
@@ -40,6 +48,7 @@ export function parseStoredLayout(raw: string | null): StoredLayout {
     panelHeight: PANEL_DEFAULT,
     panelView: 'terminal',
     breadcrumbs: true,
+    assistantWidth: ASSISTANT_DEFAULT,
   };
   if (!raw) return fallback;
   try {
@@ -51,6 +60,7 @@ export function parseStoredLayout(raw: string | null): StoredLayout {
       panelHeight: typeof parsed.panelHeight === 'number' ? clampPanel(parsed.panelHeight) : fallback.panelHeight,
       panelView: parsed.panelView === 'output' ? 'output' : 'terminal',
       breadcrumbs: typeof parsed.breadcrumbs === 'boolean' ? parsed.breadcrumbs : fallback.breadcrumbs,
+      assistantWidth: typeof parsed.assistantWidth === 'number' ? clampAssistant(parsed.assistantWidth) : fallback.assistantWidth,
     };
   } catch {
     return fallback;
@@ -77,6 +87,9 @@ export const useLayout = defineStore('layout', () => {
   const panelView = ref<PanelView>(stored.panelView);
   const panelMaximized = ref(false);
   const breadcrumbs = ref(stored.breadcrumbs);
+  // The assistant pane sits right of the editor; like the panel it starts hidden.
+  const assistantVisible = ref(false);
+  const assistantWidth = ref(stored.assistantWidth);
   /** Hides everything but the editor; not remembered across restarts. */
   const focusMode = ref(false);
   const paletteOpen = ref(false);
@@ -88,7 +101,7 @@ export const useLayout = defineStore('layout', () => {
   /** Terminal profile pick list: launch a terminal, or choose the default. */
   const profilePicker = ref<'launch' | 'default' | null>(null);
 
-  watch([sidebarVisible, sidebarWidth, view, panelHeight, panelView, breadcrumbs], () => {
+  watch([sidebarVisible, sidebarWidth, view, panelHeight, panelView, breadcrumbs, assistantWidth], () => {
     const value: StoredLayout = {
       sidebarVisible: sidebarVisible.value,
       sidebarWidth: sidebarWidth.value,
@@ -96,6 +109,7 @@ export const useLayout = defineStore('layout', () => {
       panelHeight: panelHeight.value,
       panelView: panelView.value,
       breadcrumbs: breadcrumbs.value,
+      assistantWidth: assistantWidth.value,
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
@@ -110,6 +124,19 @@ export const useLayout = defineStore('layout', () => {
 
   function setPanelHeight(height: number): void {
     panelHeight.value = clampPanel(height);
+  }
+
+  function setAssistantWidth(width: number): void {
+    assistantWidth.value = clampAssistant(width);
+  }
+
+  function toggleAssistant(): void {
+    if (assistantVisible.value && !focusMode.value) {
+      assistantVisible.value = false;
+    } else {
+      focusMode.value = false;
+      assistantVisible.value = true;
+    }
   }
 
   function showView(next: SidebarView): void {
@@ -147,6 +174,8 @@ export const useLayout = defineStore('layout', () => {
     panelView,
     panelMaximized,
     breadcrumbs,
+    assistantVisible,
+    assistantWidth,
     focusMode,
     paletteOpen,
     quickOpenOpen,
@@ -156,6 +185,8 @@ export const useLayout = defineStore('layout', () => {
     profilePicker,
     setSidebarWidth,
     setPanelHeight,
+    setAssistantWidth,
+    toggleAssistant,
     toggleView,
     showView,
     showPanel,

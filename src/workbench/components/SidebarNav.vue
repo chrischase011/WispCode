@@ -1,16 +1,14 @@
 <script setup lang="ts">
-import { Blocks, Files, GitCompareArrows, MessagesSquare, Search, Settings2 } from 'lucide-vue-next';
+import { Blocks, Files, GitCompareArrows, Search, Settings2 } from 'lucide-vue-next';
 import { computed, nextTick, ref } from 'vue';
 import WispStroke from '@/components/ui/WispStroke.vue';
 import { commands } from '@/services/commands';
 import { formatChord } from '@/services/keybindings';
 import { useGit } from '@/stores/git';
 import { useLayout, type SidebarView } from '@/stores/layout';
-import { useSettings } from '@/stores/settings';
 
 const layout = useLayout();
 const git = useGit();
-const settings = useSettings();
 const strip = ref<HTMLElement | null>(null);
 
 interface NavItem {
@@ -26,9 +24,8 @@ const items: NavItem[] = [
   { view: 'changes', label: 'Changes', icon: GitCompareArrows, command: 'view.changes' },
   { view: 'extensions', label: 'Extensions', icon: Blocks, command: 'view.extensions' },
 ];
-const assistantItem: NavItem = { view: 'assistant', label: 'Assistant', icon: MessagesSquare, command: 'view.assistant' };
 const settingsItem: NavItem = { view: 'settings', label: 'Settings', icon: Settings2, command: 'view.settings' };
-const all = computed(() => [...items, ...(settings.values['assistant.enabled'] ? [assistantItem] : []), settingsItem]);
+const all: readonly NavItem[] = [...items, settingsItem];
 
 const current = computed<SidebarView>(() => (layout.view === 'themeEditor' ? 'settings' : layout.view));
 const changeCount = computed(() => git.repository?.files.length ?? 0);
@@ -39,7 +36,7 @@ function hint(item: NavItem): string {
 }
 
 function onKeyDown(event: KeyboardEvent, index: number): void {
-  const list = all.value;
+  const list = all;
   let next = index;
   if (event.key === 'ArrowRight') next = (index + 1) % list.length;
   else if (event.key === 'ArrowLeft') next = (index - 1 + list.length) % list.length;

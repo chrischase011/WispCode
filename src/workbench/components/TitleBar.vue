@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Focus, PanelBottom, PanelLeft, Search } from 'lucide-vue-next';
+import { Focus, PanelBottom, PanelLeft, PanelRight, Search } from 'lucide-vue-next';
 import { computed } from 'vue';
 import KeyChord from '@/components/ui/KeyChord.vue';
 import WispMark from '@/components/ui/WispMark.vue';
@@ -7,6 +7,7 @@ import { commands } from '@/services/commands';
 import { isDesktop } from '@/services/ipc';
 import { formatChord, isMac } from '@/services/keybindings';
 import { useLayout } from '@/stores/layout';
+import { useSettings } from '@/stores/settings';
 import { useWorkspace } from '@/stores/workspace';
 import MenuBar from './MenuBar.vue';
 import WindowControls from './WindowControls.vue';
@@ -14,6 +15,7 @@ import WorkspaceSwitcher from './WorkspaceSwitcher.vue';
 
 const layout = useLayout();
 const workspace = useWorkspace();
+const settings = useSettings();
 // macOS keeps its own traffic-light buttons in an overlay title bar.
 const ownControls = isDesktop() && !isMac;
 
@@ -66,6 +68,17 @@ function hint(label: string, id: string): string {
         @click="commands.execute('view.togglePanel')"
       >
         <PanelBottom :size="15" :stroke-width="1.5" aria-hidden="true" />
+      </button>
+      <button
+        v-if="settings.values['assistant.enabled']"
+        type="button"
+        class="icon-btn"
+        :aria-pressed="layout.assistantVisible && !layout.focusMode"
+        :title="hint('Assistant', 'view.assistant')"
+        aria-label="Assistant"
+        @click="commands.execute('view.assistant')"
+      >
+        <PanelRight :size="15" :stroke-width="1.5" aria-hidden="true" />
       </button>
       <button
         type="button"
