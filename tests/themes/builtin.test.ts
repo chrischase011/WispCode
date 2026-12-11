@@ -18,7 +18,7 @@ describe.each(builtinThemes.map((t) => [t.name, t] as const))('%s', (_name, them
 });
 
 describe('defaultThemeFor', () => {
-  it('picks the Graphite & Ember or High Contrast built-in by scheme', () => {
+  it('picks the Graphite or High Contrast built-in by scheme', () => {
     expect(defaultThemeFor('dark').id).toBe('graphite-dark');
     expect(defaultThemeFor('light', 'high').id).toBe('contrast-light');
   });

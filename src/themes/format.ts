@@ -2,7 +2,7 @@ import { builtinTheme, defaultThemeFor, isBuiltinThemeId } from './builtin';
 import { formatColor, parseColor } from './contrast';
 import type { ColorKey, Palette, SyntaxColors, SyntaxKey, Theme, ThemeContrast, ThemeScheme } from './palette';
 
-/** `wisp-theme` v1: unset colors come from the extended built-in (Graphite & Ember of the same scheme by default). */
+/** `wisp-theme` v1: unset colors come from the extended built-in (Graphite of the same scheme by default). */
 export const THEME_FORMAT = 'wisp-theme';
 export const THEME_FORMAT_VERSION = 1;
 
@@ -88,7 +88,7 @@ function readColors<K extends string>(
     }
     const color = typeof value === 'string' ? parseColor(value) : null;
     if (!color) {
-      errors.push(`"${section}.${key}" must be a color such as "#e08a4f" or "rgba(224, 138, 79, 0.2)".`);
+      errors.push(`"${section}.${key}" must be a color such as "#5b9df5" or "rgba(91, 157, 245, 0.2)".`);
       continue;
     }
     if (color.a < 1 && !translucent.includes(key)) {
