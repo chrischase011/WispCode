@@ -331,7 +331,7 @@ function splitHint(): string {
           <span v-if="hints.get(view.doc.path)" class="hint">{{ hints.get(view.doc.path) }}</span>
           <span class="end">
             <Transition name="drift">
-              <WispStroke v-if="view.doc.dirty" variant="glyph" class="dirty" />
+              <span v-if="view.doc.dirty" class="dirty" aria-hidden="true"></span>
             </Transition>
             <button
               v-if="view.tab.pinned"
@@ -601,6 +601,13 @@ function splitHint(): string {
 .dirty,
 .close {
   grid-area: 1 / 1;
+}
+
+.dirty {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ember);
 }
 
 .close {
