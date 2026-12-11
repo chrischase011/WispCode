@@ -18,6 +18,9 @@ Available now:
   - Your own themes as JSON files, reloaded live as you save them.
   - A visual theme editor with a contrast check for every color pair.
 - **Settings:** validated settings for editor font, size, indentation, wrapping, whitespace and more.
+- **Search and replace:** project-wide search with match case, whole word, regular expressions and file filters. Replace shows each change inline, works on all results, one file or one line, and skips files with unsaved edits or files changed since the search.
+- **Git:** a Changes view with side-by-side or inline diffs, stage, unstage, discard and commit, plus change markers in the editor margin.
+- **Extensions:** install color themes, snippets and languages from a folder. Extensions contain data only and never run code. See [docs/extensions.md](docs/extensions.md).
 
 In progress:
 

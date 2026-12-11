@@ -9,6 +9,7 @@ import { useNotices } from '@/stores/notices';
 import { useSettings } from '@/stores/settings';
 import { useTerminals } from '@/stores/terminals';
 import { useThemes } from '@/stores/themes';
+import { useExtensions } from '@/stores/extensions';
 import { useWorkspace } from '@/stores/workspace';
 import { useGit } from '@/stores/git';
 import { useOutput } from '@/stores/output';
@@ -36,6 +37,7 @@ export function useWorkbench() {
   const layout = useLayout();
   const settings = useSettings();
   const themes = useThemes();
+  const extensions = useExtensions();
   const notices = useNotices();
   const dialog = useDialog();
   const terminals = useTerminals();
@@ -241,7 +243,7 @@ export function useWorkbench() {
   }
 
   async function startup(): Promise<void> {
-    await Promise.all([settings.load(), themes.load()]);
+    await Promise.all([settings.load(), themes.load(), extensions.load()]);
     void themes.startWatching();
     if (!isDesktop()) {
       notices.warning('WispCode is running outside the desktop app. Files cannot be opened here.');
@@ -389,6 +391,8 @@ export function useWorkbench() {
       commands.register({ id: 'view.explorer', title: 'Show Explorer', category: 'View', keybinding: 'Mod+Shift+E', run: () => { layout.showView('explorer'); requestAnimationFrame(() => document.getElementById('explorer-tree')?.focus()); } }),
       commands.register({ id: 'view.search', title: 'Search in Folder', category: 'View', keybinding: 'Mod+Shift+F', enabled: hasFolder, run: () => { layout.showView('search'); search.focusInput(); } }),
       commands.register({ id: 'search.replaceInFolder', title: 'Replace in Folder', category: 'Search', keybinding: 'Mod+Shift+H', enabled: hasFolder, run: () => { layout.showView('search'); search.openReplace(); } }),
+      commands.register({ id: 'view.extensions', title: 'Show Extensions', category: 'View', keybinding: 'Mod+Shift+X', run: () => { layout.showView('extensions'); } }),
+      commands.register({ id: 'extensions.install', title: 'Install Extension from Folder…', category: 'Extensions', enabled: isDesktop, run: () => extensions.install() }),
       commands.register({ id: 'view.changes', title: 'Show Changes', category: 'View', keybinding: 'Mod+Shift+G', run: () => { layout.showView('changes'); git.refresh(); } }),
       commands.register({ id: 'view.togglePanel', title: 'Toggle Panel', category: 'View', keybinding: 'Mod+J', run: async () => { if (layout.panelVisible && !layout.focusMode) layout.hidePanel(); else if (layout.panelView === 'terminal' && terminals.tabs.length === 0) await terminals.toggle(); else layout.showPanel(layout.panelView); } }),
       commands.register({ id: 'output.toggle', title: 'Toggle Output', category: 'View', keybinding: 'Mod+Shift+U', run: () => { if (layout.panelVisible && layout.panelView === 'output' && !layout.focusMode) layout.hidePanel(); else layout.showPanel('output'); } }),

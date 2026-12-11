@@ -46,10 +46,10 @@ export type ThemeScheme = 'dark' | 'light';
 export type ThemeContrast = 'normal' | 'high';
 
 export interface Theme {
-  /** `graphite-dark` for built-ins, `user:<file name>` for the person's own themes. */
+  /** `graphite-dark` for built-ins, `user:<file name>` for the person's own themes, `ext:<extension>/<path>` for extension themes. */
   id: string;
   name: string;
-  source: 'builtin' | 'user';
+  source: 'builtin' | 'user' | 'extension';
   contrast: ThemeContrast;
   palette: Palette;
 }

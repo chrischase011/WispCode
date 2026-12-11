@@ -71,6 +71,7 @@ export const MENUS: MenuDefinition[] = [
       { command: 'view.explorer', label: 'Files', separated: true },
       { command: 'view.search', label: 'Search' },
       { command: 'view.changes', label: 'Changes' },
+      { command: 'view.extensions', label: 'Extensions' },
       { command: 'view.toggleSidebar', label: 'Side Bar', checked: 'sidebar', separated: true },
       { command: 'view.togglePanel', label: 'Panel', checked: 'panel' },
       { command: 'terminal.toggle', label: 'Terminal' },

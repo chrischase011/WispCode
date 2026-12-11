@@ -63,7 +63,7 @@ const dirty = computed(() => draft.value !== null && JSON.stringify(draft.value)
 
 function begin(): void {
   draft.value = structuredClone(settings.theme);
-  if (draft.value.source === 'builtin') draft.value = { ...draft.value, name: `${draft.value.name} Copy` };
+  if (draft.value.source !== 'user') draft.value = { ...draft.value, name: `${draft.value.name} Copy` };
 }
 
 function valueOf(field: Field): string {

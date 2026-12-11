@@ -76,7 +76,7 @@ async function resetAll(): Promise<void> {
 // A chosen theme whose file is broken or gone still shows in the list.
 const missingChoice = computed(() => {
   const id = settings.values['workbench.theme'];
-  return id === 'system' || themes.find(id) ? null : id.replace(/^user:/, '');
+  return id === 'system' || themes.find(id) ? null : id.replace(/^(user|ext):/, '');
 });
 const followsSystem = computed(() => settings.values['workbench.theme'] === 'system');
 const darkThemes = computed(() => themes.all.filter((t) => t.palette.scheme === 'dark'));

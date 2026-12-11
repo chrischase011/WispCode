@@ -2,17 +2,20 @@
 import { computed, onBeforeUnmount } from 'vue';
 import QuickPick, { type QuickPickItem } from '@/features/command-palette/components/QuickPick.vue';
 import { useLayout } from '@/stores/layout';
+import { useExtensions } from '@/stores/extensions';
 import { useSettings } from '@/stores/settings';
 import { useThemes } from '@/stores/themes';
 
 const layout = useLayout();
 const settings = useSettings();
 const themes = useThemes();
+const extensions = useExtensions();
 
 const items = computed<QuickPickItem[]>(() => [
   { id: 'system', label: 'Match system', description: 'Follows the OS light or dark mode' },
   ...themes.builtin.map((t) => ({ id: t.id, label: t.name, description: 'Built-in' })),
   ...themes.user.map((t) => ({ id: t.id, label: t.name, description: 'Your theme' })),
+  ...extensions.themes.map((t) => ({ id: t.id, label: t.name, description: extensions.themeOrigins.get(t.id) ?? 'Extension' })),
 ]);
 
 function previewOf(id: string) {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Files, GitCompareArrows, Search, Settings2 } from 'lucide-vue-next';
+import { Blocks, Files, GitCompareArrows, Search, Settings2 } from 'lucide-vue-next';
 import { computed, nextTick, ref } from 'vue';
 import WispStroke from '@/components/ui/WispStroke.vue';
 import { commands } from '@/services/commands';
@@ -22,6 +22,7 @@ const items: NavItem[] = [
   { view: 'explorer', label: 'Files', icon: Files, command: 'view.explorer' },
   { view: 'search', label: 'Search', icon: Search, command: 'view.search' },
   { view: 'changes', label: 'Changes', icon: GitCompareArrows, command: 'view.changes' },
+  { view: 'extensions', label: 'Extensions', icon: Blocks, command: 'view.extensions' },
 ];
 const settingsItem: NavItem = { view: 'settings', label: 'Settings', icon: Settings2, command: 'view.settings' };
 const all = [...items, settingsItem];

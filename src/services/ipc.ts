@@ -6,6 +6,8 @@ import type {
   FileMatches,
   FileVersion,
   GitStatus,
+  InstalledExtension,
+  InstallPreview,
   IpcErrorKind,
   LanguageServerId,
   LspEvent,
@@ -67,6 +69,7 @@ const KNOWN_KINDS = new Set<string>([
   'languageServerClosed',
   'languageServerBusy',
   'tooManyLanguageServers',
+  'invalidExtension',
   'io',
   'internal',
 ]);
@@ -128,6 +131,13 @@ export const ipc = {
   themesWatch: () => call<boolean>('themes_watch'),
   themesSave: (fileName: string, content: string, createNew: boolean) => call<null>('themes_save', { fileName, content, createNew }),
   themesOpenFolder: () => call<null>('themes_open_folder'),
+
+  extensionsList: () => call<InstalledExtension[]>('extensions_list'),
+  extensionsRead: (id: string, path: string) => call<string>('extensions_read', { id, path }),
+  extensionsPick: () => call<InstallPreview | null>('extensions_pick'),
+  extensionsInstall: (token: number) => call<string>('extensions_install', { token }),
+  extensionsUninstall: (id: string) => call<null>('extensions_uninstall', { id }),
+  extensionsSetEnabled: (id: string, enabled: boolean) => call<null>('extensions_set_enabled', { id, enabled }),
 
   terminalSpawn: (request: TerminalSpawnRequest, onOutput: Channel<ArrayBuffer>, onExit: Channel<TerminalExit>) =>
     call<TerminalInfo>('terminal_spawn', { request, onOutput, onExit }),

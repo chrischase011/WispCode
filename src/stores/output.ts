@@ -2,9 +2,9 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, triggerRef } from 'vue';
 
 export type OutputLevel = 'info' | 'warning' | 'error';
-export type OutputChannel = 'WispCode' | 'Git' | 'Search' | 'Language Servers';
+export type OutputChannel = 'WispCode' | 'Git' | 'Search' | 'Language Servers' | 'Extensions';
 
-export const OUTPUT_CHANNELS: readonly OutputChannel[] = ['WispCode', 'Git', 'Search', 'Language Servers'];
+export const OUTPUT_CHANNELS: readonly OutputChannel[] = ['WispCode', 'Git', 'Search', 'Language Servers', 'Extensions'];
 /** Lines kept per channel; older lines are dropped. */
 export const OUTPUT_LIMIT = 1000;
 

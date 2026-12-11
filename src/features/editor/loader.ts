@@ -4,8 +4,10 @@ let pending: Promise<MonacoModule> | null = null;
 
 /** Loads Monaco once, the first time a file is opened. */
 export function loadMonaco(): Promise<MonacoModule> {
-  pending ??= import('./monaco')
-    .then((module) => {
+  pending ??= Promise.all([import('./monaco'), import('@/features/extensions/editor')])
+    .then(([module, extensions]) => {
+      // Before any model exists, so extension file names pick the right language.
+      extensions.startExtensionContributions(module.monaco);
       void import('@/features/lsp/manager').then((lsp) => {
         lsp.initLanguageServers();
       });

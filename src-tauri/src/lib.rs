@@ -1,5 +1,6 @@
 mod clipboard;
 mod error;
+mod extensions;
 mod filesystem;
 mod fsutil;
 mod git;
@@ -13,6 +14,7 @@ mod workspace;
 
 use tauri::Manager;
 
+use extensions::ExtensionsState;
 use lsp::LspState;
 use search::SearchState;
 use settings::SettingsPath;
@@ -28,6 +30,10 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             app.manage(SettingsPath(config_dir.join("settings.json")));
             app.manage(ThemesState::new(config_dir.join("themes")));
+            app.manage(ExtensionsState::new(
+                data_dir.join("extensions"),
+                config_dir.join("extensions.json"),
+            ));
             app.manage(SessionStore::load(data_dir.join("session.json")));
             app.manage(TrustStore::load(data_dir.join("trust.json")));
             app.manage(WorkspaceState::default());
@@ -77,6 +83,12 @@ pub fn run() {
             themes::themes_watch,
             themes::themes_save,
             themes::themes_open_folder,
+            extensions::extensions_list,
+            extensions::extensions_read,
+            extensions::extensions_pick,
+            extensions::extensions_install,
+            extensions::extensions_uninstall,
+            extensions::extensions_set_enabled,
             terminal::terminal_spawn,
             terminal::terminal_write,
             terminal::terminal_resize,

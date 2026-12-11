@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, shallowRef } from 'vue';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { ipc, isDesktop, IpcError } from '@/services/ipc';
+import { useExtensions } from '@/stores/extensions';
 import { useNotices } from '@/stores/notices';
 import { builtinThemes } from '@/themes/builtin';
 import { parseThemeFile, toThemeFile } from '@/themes/format';
@@ -58,7 +59,8 @@ export const useThemes = defineStore('themes', () => {
   const warnings = shallowRef<ReadonlyMap<string, string[]>>(new Map());
   let unlisten: UnlistenFn | null = null;
 
-  const all = computed<readonly Theme[]>(() => [...builtinThemes, ...user.value]);
+  const extensions = useExtensions();
+  const all = computed<readonly Theme[]>(() => [...builtinThemes, ...user.value, ...extensions.themes]);
 
   function find(id: string): Theme | undefined {
     return all.value.find((t) => t.id === id);

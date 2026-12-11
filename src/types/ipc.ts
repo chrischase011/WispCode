@@ -77,6 +77,7 @@ export type IpcErrorKind =
   | 'languageServerClosed'
   | 'languageServerBusy'
   | 'tooManyLanguageServers'
+  | 'invalidExtension'
   | 'io'
   | 'internal'
   | 'unavailable'
@@ -160,6 +161,50 @@ export type GitStatus =
   | { state: 'notRepository' }
   | ({ state: 'ready' } & GitRepository)
   | { state: 'failed'; message: string };
+
+export interface ExtensionLanguage {
+  id: string;
+  aliases: string[];
+  extensions: string[];
+  filenames: string[];
+  configuration?: string;
+  grammar?: string;
+}
+
+/** A checked `wisp-extension.json`. Paths are relative to the extension folder. */
+export interface ExtensionManifest {
+  manifestVersion: number;
+  publisher: string;
+  name: string;
+  displayName?: string;
+  version: string;
+  description?: string;
+  license?: string;
+  engines: { wispcode: string };
+  contributes: {
+    themes: { path: string }[];
+    snippets: { language: string; path: string }[];
+    languages: ExtensionLanguage[];
+  };
+}
+
+export interface InstalledExtension {
+  /** `publisher.name` */
+  id: string;
+  /** Null when the manifest could not be read; `problem` says why. */
+  manifest: ExtensionManifest | null;
+  enabled: boolean;
+  problem: string | null;
+}
+
+export interface InstallPreview {
+  token: number;
+  id: string;
+  manifest: ExtensionManifest;
+  installedVersion: string | null;
+  files: number;
+  bytes: number;
+}
 
 export interface SearchRequest {
   query: string;

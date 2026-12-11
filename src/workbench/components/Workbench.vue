@@ -17,6 +17,7 @@ import TrustBanner from './TrustBanner.vue';
 const SettingsPane = defineAsyncComponent(() => import('@/features/settings/components/SettingsPane.vue'));
 const SearchView = defineAsyncComponent(() => import('@/features/search/components/SearchView.vue'));
 const ChangesView = defineAsyncComponent(() => import('@/features/git/components/ChangesView.vue'));
+const ExtensionsView = defineAsyncComponent(() => import('@/features/extensions/components/ExtensionsView.vue'));
 const CommandPalette = defineAsyncComponent(() => import('@/features/command-palette/components/CommandPalette.vue'));
 const GoToFile = defineAsyncComponent(() => import('@/features/command-palette/components/GoToFile.vue'));
 const LanguagePicker = defineAsyncComponent(() => import('@/features/editor/components/LanguagePicker.vue'));
@@ -40,6 +41,7 @@ const viewNames: Record<string, string> = {
   explorer: 'Files',
   search: 'Search',
   changes: 'Changes',
+  extensions: 'Extensions',
   settings: 'Settings',
   themeEditor: 'Theme editor',
 };
@@ -55,6 +57,7 @@ const viewNames: Record<string, string> = {
           <ExplorerPane v-if="layout.view === 'explorer'" />
           <SearchView v-else-if="layout.view === 'search'" />
           <ChangesView v-else-if="layout.view === 'changes'" />
+          <ExtensionsView v-else-if="layout.view === 'extensions'" />
           <SettingsPane v-else-if="layout.view === 'settings'" />
           <ThemeEditor v-else />
         </div>

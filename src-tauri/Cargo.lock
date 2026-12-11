@@ -4639,6 +4639,7 @@ dependencies = [
  "libc",
  "notify",
  "portable-pty",
+ "semver",
  "serde",
  "serde_json",
  "tauri",

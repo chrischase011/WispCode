@@ -59,6 +59,8 @@ pub enum AppError {
     #[error("Too many language servers are running.")]
     TooManyLanguageServers,
     #[error("{0}")]
+    InvalidExtension(String),
+    #[error("{0}")]
     GitFailed(String),
     #[error("The search pattern is not valid: {0}")]
     InvalidPattern(String),
@@ -100,6 +102,7 @@ impl AppError {
             Self::LanguageServerClosed => "languageServerClosed",
             Self::LanguageServerBusy => "languageServerBusy",
             Self::TooManyLanguageServers => "tooManyLanguageServers",
+            Self::InvalidExtension(_) => "invalidExtension",
             Self::GitFailed(_) => "gitFailed",
             Self::InvalidPattern(_) => "invalidPattern",
             Self::InvalidSettings(_) => "invalidSettings",
