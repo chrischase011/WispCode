@@ -59,6 +59,13 @@ globalThis.MonacoEnvironment = {
 
 registerLanguages(monaco);
 
+// Alt+Space as well as Ctrl+Space opens suggestions; it applies only while typing in an editor.
+monaco.editor.addKeybindingRule({
+  keybinding: monaco.KeyMod.Alt | monaco.KeyCode.Space,
+  command: 'editor.action.triggerSuggest',
+  when: 'editorTextFocus && !editorReadonly',
+});
+
 function strip(hex: string): string {
   return hex.replace('#', '');
 }
