@@ -47,6 +47,21 @@ describe('validateSettings', () => {
     expect(rejected).toEqual(['terminal.fontSize']);
   });
 
+  it('validates auto save and language server settings', () => {
+    const { settings, rejected } = validateSettings({
+      'files.autoSave': 'afterDelay',
+      'files.autoSaveDelay': 50,
+      'editor.languageServers': false,
+    });
+    expect(settings['files.autoSave']).toBe('afterDelay');
+    expect(settings['files.autoSaveDelay']).toBe(defaults['files.autoSaveDelay']);
+    expect(settings['editor.languageServers']).toBe(false);
+    expect(rejected).toEqual(['files.autoSaveDelay']);
+    expect(validateSettings({ 'files.autoSave': 'always' }).rejected).toEqual(['files.autoSave']);
+    expect(defaults['files.autoSave']).toBe('off');
+    expect(defaults['editor.languageServers']).toBe(true);
+  });
+
   it('rejects an empty font family', () => {
     expect(validateSettings({ 'editor.fontFamily': '   ' }).rejected).toEqual(['editor.fontFamily']);
   });

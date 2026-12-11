@@ -10,6 +10,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::error::{blocking, AppError, AppResult};
+use crate::lsp::LspState;
 
 pub use scope::Workspace;
 pub use session::SessionStore;
@@ -66,8 +67,10 @@ fn activate(
     state: &WorkspaceState,
     session: &SessionStore,
     trust: &TrustStore,
+    lsp: &LspState,
 ) -> AppResult<WorkspaceInfo> {
     let ws = Workspace::open(&path)?;
+    lsp.stop_all();
     let result = info(&ws, trust);
     // A failure to record the recent entry must not stop the folder from opening.
     let _ = session.push(ws.root());
@@ -83,6 +86,7 @@ pub async fn workspace_pick(
     state: State<'_, WorkspaceState>,
     session: State<'_, SessionStore>,
     trust: State<'_, TrustStore>,
+    lsp: State<'_, LspState>,
 ) -> AppResult<Option<WorkspaceInfo>> {
     // The blocking picker must not run on the main thread or an async worker.
     let picked = blocking(move || Ok(app.dialog().file().blocking_pick_folder())).await?;
@@ -90,7 +94,7 @@ pub async fn workspace_pick(
         return Ok(None);
     };
     let path = picked.into_path().map_err(|_| AppError::InvalidPath)?;
-    activate(path, &state, &session, &trust).map(Some)
+    activate(path, &state, &session, &trust, &lsp).map(Some)
 }
 
 /// Reopens the most recent folder at startup, if it still exists.
@@ -99,6 +103,7 @@ pub async fn workspace_restore(
     state: State<'_, WorkspaceState>,
     session: State<'_, SessionStore>,
     trust: State<'_, TrustStore>,
+    lsp: State<'_, LspState>,
 ) -> AppResult<Option<WorkspaceInfo>> {
     let Some(last) = session.recent().into_iter().next() else {
         return Ok(None);
@@ -106,7 +111,7 @@ pub async fn workspace_restore(
     if !last.is_dir() {
         return Ok(None);
     }
-    activate(last, &state, &session, &trust).map(Some)
+    activate(last, &state, &session, &trust, &lsp).map(Some)
 }
 
 #[tauri::command]
@@ -132,6 +137,7 @@ pub async fn workspace_open_recent(
     state: State<'_, WorkspaceState>,
     session: State<'_, SessionStore>,
     trust: State<'_, TrustStore>,
+    lsp: State<'_, LspState>,
 ) -> AppResult<WorkspaceInfo> {
     let path = PathBuf::from(path);
     if !session.contains(&path) {
@@ -141,7 +147,7 @@ pub async fn workspace_open_recent(
         let _ = session.remove(&path);
         return Err(AppError::NotFound);
     }
-    activate(path, &state, &session, &trust)
+    activate(path, &state, &session, &trust, &lsp)
 }
 
 #[tauri::command]
@@ -153,7 +159,11 @@ pub async fn workspace_forget_recent(
 }
 
 #[tauri::command]
-pub async fn workspace_close(state: State<'_, WorkspaceState>) -> AppResult<()> {
+pub async fn workspace_close(
+    state: State<'_, WorkspaceState>,
+    lsp: State<'_, LspState>,
+) -> AppResult<()> {
+    lsp.stop_all();
     state.set(None)
 }
 
@@ -163,12 +173,14 @@ pub async fn workspace_set_trusted(
     trusted: bool,
     state: State<'_, WorkspaceState>,
     trust: State<'_, TrustStore>,
+    lsp: State<'_, LspState>,
 ) -> AppResult<WorkspaceInfo> {
     let ws = state.get()?;
     if trusted {
         trust.trust(ws.root())?;
     } else {
         trust.untrust(ws.root())?;
+        lsp.stop_all();
     }
     Ok(info(&ws, &trust))
 }
@@ -188,7 +200,13 @@ pub async fn workspace_remove_trusted(
     path: String,
     state: State<'_, WorkspaceState>,
     trust: State<'_, TrustStore>,
+    lsp: State<'_, LspState>,
 ) -> AppResult<Option<WorkspaceInfo>> {
     trust.remove(&PathBuf::from(path))?;
+    if let Ok(ws) = state.get() {
+        if !trust.is_trusted(ws.root()) {
+            lsp.stop_all();
+        }
+    }
     Ok(state.get().ok().map(|ws| info(&ws, &trust)))
 }

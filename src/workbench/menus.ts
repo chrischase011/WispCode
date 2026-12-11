@@ -13,7 +13,7 @@ export interface MenuEntry {
   checked?: MenuToggle;
 }
 
-export type MenuToggle = 'sidebar' | 'panel' | 'focus' | 'breadcrumbs' | 'wordWrap' | 'minimap';
+export type MenuToggle = 'sidebar' | 'panel' | 'focus' | 'breadcrumbs' | 'wordWrap' | 'minimap' | 'autoSave';
 
 export interface MenuDefinition {
   id: string;
@@ -36,6 +36,7 @@ export const MENUS: MenuDefinition[] = [
       { command: 'workspace.close' },
       { command: 'file.save', separated: true },
       { command: 'file.saveAll' },
+      { command: 'file.toggleAutoSave', label: 'Auto Save', checked: 'autoSave' },
       { command: 'file.revert' },
       { command: 'editor.close', separated: true },
       { command: 'editor.closeOthers' },

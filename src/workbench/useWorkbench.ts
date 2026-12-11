@@ -249,6 +249,7 @@ export function useWorkbench() {
     }
     // Shells from before a webview reload have no view left.
     await ipc.terminalKillAll().catch(() => undefined);
+    await ipc.lspStopAll().catch(() => undefined);
     if (await workspace.restore()) await afterFolderOpened();
     else await workspace.refreshRecent();
   }
@@ -359,6 +360,7 @@ export function useWorkbench() {
       commands.register({ id: 'workspace.untrust', title: 'Revoke Trust for This Folder', category: 'Workspace', enabled: () => workspace.info?.trusted === true, run: () => workspace.setTrusted(false) }),
       commands.register({ id: 'workspace.close', title: 'Close Folder', category: 'File', enabled: hasFolder, run: closeFolder }),
       commands.register({ id: 'file.save', title: 'Save', category: 'File', keybinding: 'Mod+S', enabled: hasDoc, run: async () => { await documents.save(); } }),
+      commands.register({ id: 'file.toggleAutoSave', title: 'Toggle Auto Save', category: 'File', run: () => { settings.update('files.autoSave', settings.values['files.autoSave'] === 'off' ? 'afterDelay' : 'off'); } }),
       commands.register({ id: 'file.saveAll', title: 'Save All', category: 'File', keybinding: 'Mod+Alt+S', enabled: () => documents.dirtyDocs.length > 0, run: async () => { await documents.saveAll(); } }),
       commands.register({ id: 'file.revert', title: 'Revert File to Saved', category: 'File', enabled: () => documents.active?.dirty === true, run: async () => { if (documents.activePath) await documents.reload(documents.activePath); } }),
       commands.register({ id: 'editor.close', title: 'Close Editor', category: 'View', keybinding: 'Mod+W', enabled: hasDoc, run: async () => { await documents.close(); } }),
@@ -398,6 +400,8 @@ export function useWorkbench() {
       commands.register({ id: 'editor.unpin', title: 'Unpin Editor', category: 'View', enabled: () => documents.activePath !== null && documents.isPinned(documents.activePath), run: () => { if (documents.activePath) documents.pin(documents.activePath, false); } }),
       ...[1, 2, 3].map((n) => commands.register({ id: `editor.focusGroup${n}`, title: `Focus Editor Group ${n}`, category: 'View', keybinding: `Mod+${n}`, enabled: () => documents.groups.length >= n, run: () => { const g = documents.groups[n - 1]; if (g) { documents.focusGroup(g.id); focusEditorSoon(); } } })),
       commands.register({ id: 'markdown.togglePreview', title: 'Toggle Markdown Preview', category: 'View', keybinding: 'Mod+Shift+V', enabled: () => documents.active?.kind === 'text' && documents.active.languageId === 'markdown', run: () => { if (documents.activePath) documents.togglePreview(documents.activePath); } }),
+      commands.register({ id: 'lsp.output', title: 'Show Language Server Log', category: 'View', run: () => { output.channel = 'Language Servers'; layout.showPanel('output'); } }),
+      commands.register({ id: 'lsp.restart', title: 'Restart Language Servers', category: 'View', enabled: hasFolder, run: async () => { await (await import('@/features/lsp/manager')).restartLanguageServers(); } }),
       commands.register({ id: 'editor.language', title: 'Change Language Mode…', category: 'View', enabled: hasDoc, run: () => { layout.languagePickerOpen = true; } }),
       commands.register({ id: 'git.refresh', title: 'Refresh Git Status', category: 'Git', enabled: hasFolder, run: () => git.refreshNow() }),
       commands.register({ id: 'terminal.toggle', title: 'Toggle Terminal', category: 'Terminal', keybinding: 'Ctrl+`', inTerminal: true, enabled: isDesktop, run: () => terminals.toggle() }),

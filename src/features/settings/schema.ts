@@ -22,8 +22,11 @@ export interface Settings {
   'editor.minimap': boolean;
   'editor.renderWhitespace': 'none' | 'selection' | 'all';
   'editor.lineNumbers': 'on' | 'relative' | 'off';
+  'editor.languageServers': boolean;
   'files.trimTrailingWhitespace': boolean;
   'files.insertFinalNewline': boolean;
+  'files.autoSave': 'off' | 'afterDelay' | 'onFocusChange';
+  'files.autoSaveDelay': number;
   'explorer.hiddenNames': string;
   'terminal.shell': string;
   'terminal.defaultProfile': string;
@@ -49,8 +52,11 @@ export const defaults: Settings = {
   'editor.minimap': false,
   'editor.renderWhitespace': 'selection',
   'editor.lineNumbers': 'on',
+  'editor.languageServers': true,
   'files.trimTrailingWhitespace': false,
   'files.insertFinalNewline': false,
+  'files.autoSave': 'off',
+  'files.autoSaveDelay': 1000,
   'explorer.hiddenNames': '.git, .DS_Store, Thumbs.db',
   'terminal.shell': '',
   'terminal.defaultProfile': '',
@@ -109,8 +115,11 @@ const validators: { [K in SettingKey]: Validator<Settings[K]> } = {
   'editor.minimap': bool,
   'editor.renderWhitespace': oneOf('none', 'selection', 'all'),
   'editor.lineNumbers': oneOf('on', 'relative', 'off'),
+  'editor.languageServers': bool,
   'files.trimTrailingWhitespace': bool,
   'files.insertFinalNewline': bool,
+  'files.autoSave': oneOf('off', 'afterDelay', 'onFocusChange'),
+  'files.autoSaveDelay': number(200, 60000, 100),
   'explorer.hiddenNames': text(2000),
   'terminal.shell': (value) => text(500)(value)?.trim(),
   'terminal.defaultProfile': (value) => (typeof value === 'string' && /^[\w.:-]{0,80}$/.test(value) ? value : undefined),

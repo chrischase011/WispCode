@@ -200,10 +200,43 @@ const lightThemes = computed(() => themes.all.filter((t) => t.palette.scheme ===
           <input type="checkbox" :checked="settings.values['editor.minimap']" @change="onCheck('editor.minimap', $event)" />
           Show minimap
         </label>
+        <label class="check">
+          <input
+            type="checkbox"
+            :checked="settings.values['editor.languageServers']"
+            aria-describedby="s-lsp-help"
+            @change="onCheck('editor.languageServers', $event)"
+          />
+          Use installed language servers
+        </label>
+        <p id="s-lsp-help" class="help">
+          Completions, hover, diagnostics and navigation for TypeScript, JavaScript, Rust and Python, from servers found on your PATH. They run only in trusted folders.
+        </p>
       </fieldset>
 
       <fieldset class="group">
         <legend>Files</legend>
+        <div class="setting">
+          <label class="label" for="s-autosave">Auto save</label>
+          <select id="s-autosave" class="field" :value="settings.values['files.autoSave']" @change="onSelect('files.autoSave', $event)">
+            <option value="off">Off</option>
+            <option value="afterDelay">After a delay</option>
+            <option value="onFocusChange">When focus leaves the file</option>
+          </select>
+        </div>
+        <div v-if="settings.values['files.autoSave'] === 'afterDelay'" class="setting">
+          <label class="label" for="s-autosave-delay">Auto save delay (ms)</label>
+          <input
+            id="s-autosave-delay"
+            class="field"
+            type="number"
+            min="200"
+            max="60000"
+            step="100"
+            :value="settings.values['files.autoSaveDelay']"
+            @change="onNumber('files.autoSaveDelay', $event)"
+          />
+        </div>
         <label class="check">
           <input type="checkbox" :checked="settings.values['files.trimTrailingWhitespace']" @change="onCheck('files.trimTrailingWhitespace', $event)" />
           Trim trailing whitespace on save

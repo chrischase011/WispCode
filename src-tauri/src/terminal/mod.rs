@@ -1,6 +1,6 @@
 mod session;
 mod shell;
-mod tree;
+pub(crate) mod tree;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};

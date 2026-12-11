@@ -4,6 +4,7 @@ mod filesystem;
 mod fsutil;
 mod git;
 mod links;
+mod lsp;
 mod search;
 mod settings;
 mod terminal;
@@ -12,6 +13,7 @@ mod workspace;
 
 use tauri::Manager;
 
+use lsp::LspState;
 use search::SearchState;
 use settings::SettingsPath;
 use terminal::TerminalState;
@@ -31,6 +33,7 @@ pub fn run() {
             app.manage(WorkspaceState::default());
             app.manage(TerminalState::default());
             app.manage(SearchState::default());
+            app.manage(LspState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -75,6 +78,11 @@ pub fn run() {
             terminal::terminal_kill,
             terminal::terminal_kill_all,
             terminal::terminal_profiles,
+            lsp::lsp_detect,
+            lsp::lsp_start,
+            lsp::lsp_send,
+            lsp::lsp_stop,
+            lsp::lsp_stop_all,
         ])
         .build(tauri::generate_context!());
 
@@ -82,6 +90,7 @@ pub fn run() {
         Ok(app) => app.run(|handle, event| {
             if let tauri::RunEvent::Exit = event {
                 handle.state::<TerminalState>().kill_all();
+                handle.state::<LspState>().stop_all();
             }
         }),
         Err(err) => {

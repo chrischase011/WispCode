@@ -73,6 +73,7 @@ export const useDocuments = defineStore('documents', () => {
   const backing = new Map<string, Backing>();
   const opening = new Map<string, Promise<boolean>>();
   const saving = new Map<string, Promise<boolean>>();
+  const saveListeners = new Set<(path: string) => void>();
 
   const activeGroup = computed(() => groups.value.find((g) => g.id === activeGroupId.value) ?? groups.value[0] ?? null);
   const activePath = computed(() => activeGroup.value?.active ?? null);
@@ -275,11 +276,12 @@ export const useDocuments = defineStore('documents', () => {
     if (edits.length > 0) m.pushEditOperations([], edits, () => null);
   }
 
-  async function writeToDisk(path: string, force: boolean): Promise<boolean> {
+  async function writeToDisk(path: string, force: boolean, auto = false): Promise<boolean> {
     const doc = find(path);
     const b = backing.get(path);
     if (!doc || !b) return false;
-    saveTransforms(b.model);
+    // Trimming while someone types would eat the space they just entered.
+    if (!auto) saveTransforms(b.model);
     const altId = b.model.getAlternativeVersionId();
     const bom = doc.bom;
     doc.saving = true;
@@ -290,9 +292,14 @@ export const useDocuments = defineStore('documents', () => {
       b.savedBom = bom;
       doc.disk = 'synced';
       refreshDirty(path);
+      for (const listener of saveListeners) listener(path);
       return true;
     } catch (error) {
       if (error instanceof IpcError && error.kind === 'conflict') {
+        if (auto) {
+          doc.disk = 'changed';
+          return false;
+        }
         return await resolveConflict(path);
       }
       const reason =
@@ -339,12 +346,13 @@ export const useDocuments = defineStore('documents', () => {
   }
 
   /** Saves a document. Concurrent saves of the same file run one after another. */
-  async function save(path: string | null = activePath.value): Promise<boolean> {
+  /** `auto` saves skip the save transforms and never ask about conflicts. */
+  async function save(path: string | null = activePath.value, { auto = false } = {}): Promise<boolean> {
     if (!path || !find(path)) return false;
     const previous = saving.get(path);
     const task = (async () => {
       if (previous) await previous;
-      return writeToDisk(path, false);
+      return writeToDisk(path, false, auto);
     })();
     saving.set(path, task);
     try {
@@ -716,8 +724,15 @@ export const useDocuments = defineStore('documents', () => {
     }
   }
 
+  /** Calls `listener` after each successful save; returns a function that removes it. */
+  function onDidSave(listener: (path: string) => void): () => void {
+    saveListeners.add(listener);
+    return () => saveListeners.delete(listener);
+  }
+
   return {
     docs,
+    onDidSave,
     previews,
     isPreview,
     togglePreview,

@@ -1,11 +1,15 @@
 import { invoke, type Channel } from '@tauri-apps/api/core';
 import type {
+  DetectedServer,
   DirListing,
   FileList,
   FileMatches,
   FileVersion,
   GitStatus,
   IpcErrorKind,
+  LanguageServerId,
+  LspEvent,
+  LspStarted,
   RecentWorkspace,
   ResolvedPath,
   SearchRequest,
@@ -54,6 +58,12 @@ const KNOWN_KINDS = new Set<string>([
   'trashFailed',
   'copyIntoItself',
   'tooManyEntries',
+  'restricted',
+  'languageServerMissing',
+  'languageServerFailed',
+  'languageServerClosed',
+  'languageServerBusy',
+  'tooManyLanguageServers',
   'io',
   'internal',
 ]);
@@ -128,6 +138,13 @@ export const ipc = {
   openUrl: (url: string) => call<null>('open_url', { url }),
   revealPath: (path: string) => call<null>('reveal_path', { path }),
   terminalKillAll: () => call<null>('terminal_kill_all'),
+
+  lspDetect: () => call<DetectedServer[]>('lsp_detect'),
+  lspStart: (server: LanguageServerId, onMessage: Channel, onEvent: Channel<LspEvent>) =>
+    call<LspStarted>('lsp_start', { server, onMessage, onEvent }),
+  lspSend: (id: number, messages: string[]) => call<null>('lsp_send', { id, messages }),
+  lspStop: (id: number) => call<null>('lsp_stop', { id }),
+  lspStopAll: () => call<null>('lsp_stop_all'),
 
   gitStatus: () => call<GitStatus>('git_status'),
   searchText: (request: SearchRequest, onBatch: Channel<FileMatches[]>) => call<SearchSummary>('search_text', { request, onBatch }),

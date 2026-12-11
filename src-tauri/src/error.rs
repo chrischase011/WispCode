@@ -46,6 +46,18 @@ pub enum AppError {
     TerminalClosed,
     #[error("Too many terminals are open. Close one and try again.")]
     TooManyTerminals,
+    #[error("Language servers run only in trusted folders.")]
+    Restricted,
+    #[error("That language server is not installed.")]
+    LanguageServerMissing,
+    #[error("The language server could not be started.")]
+    LanguageServerFailed,
+    #[error("The language server has stopped.")]
+    LanguageServerClosed,
+    #[error("The language server is not responding.")]
+    LanguageServerBusy,
+    #[error("Too many language servers are running.")]
+    TooManyLanguageServers,
     #[error("The search pattern is not valid: {0}")]
     InvalidPattern(String),
     #[error("Settings could not be saved: {0}")]
@@ -80,6 +92,12 @@ impl AppError {
             Self::ShellNotFound => "shellNotFound",
             Self::TerminalClosed => "terminalClosed",
             Self::TooManyTerminals => "tooManyTerminals",
+            Self::Restricted => "restricted",
+            Self::LanguageServerMissing => "languageServerMissing",
+            Self::LanguageServerFailed => "languageServerFailed",
+            Self::LanguageServerClosed => "languageServerClosed",
+            Self::LanguageServerBusy => "languageServerBusy",
+            Self::TooManyLanguageServers => "tooManyLanguageServers",
             Self::InvalidPattern(_) => "invalidPattern",
             Self::InvalidSettings(_) => "invalidSettings",
             Self::Io(_) => "io",

@@ -15,6 +15,7 @@ function toggleState(toggle: MenuToggle): boolean {
   if (toggle === 'focus') return layout.focusMode;
   if (toggle === 'breadcrumbs') return layout.breadcrumbs;
   if (toggle === 'wordWrap') return settings.values['editor.wordWrap'] === 'on';
+  if (toggle === 'autoSave') return settings.values['files.autoSave'] !== 'off';
   return settings.values['editor.minimap'];
 }
 

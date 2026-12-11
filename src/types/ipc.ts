@@ -70,10 +70,32 @@ export type IpcErrorKind =
   | 'trashFailed'
   | 'copyIntoItself'
   | 'tooManyEntries'
+  | 'restricted'
+  | 'languageServerMissing'
+  | 'languageServerFailed'
+  | 'languageServerClosed'
+  | 'languageServerBusy'
+  | 'tooManyLanguageServers'
   | 'io'
   | 'internal'
   | 'unavailable'
   | 'unknown';
+
+export type LanguageServerId = 'typescript' | 'rust' | 'python';
+
+export interface DetectedServer {
+  server: LanguageServerId;
+  /** The installed program's file name; null when none is installed. */
+  program: string | null;
+}
+
+export interface LspStarted {
+  id: number;
+  rootUri: string;
+  program: string;
+}
+
+export type LspEvent = { type: 'log'; text: string } | { type: 'exit'; code: number | null };
 
 export interface ThemeFileEntry {
   fileName: string;
