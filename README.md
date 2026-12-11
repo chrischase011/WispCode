@@ -2,7 +2,17 @@
 
 A lightweight, local-first desktop code editor. WispCode is built for developers who want a fast, quiet, keyboard-friendly editor that respects their machine: low memory, no account, no telemetry, and no cloud service required to edit code.
 
-> **Status: early development.** WispCode is not released yet. Windows is the verified platform; macOS and Linux builds are expected to work but are not yet tested.
+> **Status: 1.0.** Windows is the tested platform. macOS and Linux installers are built automatically for each release but have not yet been tested by hand.
+
+## Download
+
+Download from the [WispCode website](https://chrischase011.github.io/WispCode/), or take the installers for Windows, macOS and Linux from the latest [GitHub release](https://github.com/chrischase011/WispCode/releases).
+
+The installers are not code-signed yet:
+
+- **Windows:** SmartScreen may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+- **macOS:** the first launch is blocked. Open **System Settings › Privacy & Security** and choose **Open Anyway**.
+- **Linux:** use the `.deb` package or make the `.AppImage` executable.
 
 ## Features
 
@@ -21,13 +31,10 @@ Available now:
 - **Search and replace:** project-wide search with match case, whole word, regular expressions and file filters. Replace shows each change inline, works on all results, one file or one line, and skips files with unsaved edits or files changed since the search.
 - **Git:** a Changes view with side-by-side or inline diffs, stage, unstage, discard and commit, plus change markers in the editor margin.
 - **Extensions:** install color themes, snippets and languages from a folder. Extensions contain data only and never run code. See [docs/extensions.md](docs/extensions.md).
-
-In progress:
-
-- Integrated terminal (multiple sessions, your own shell)
-- Workspace trust
-- Language intelligence through language servers (TypeScript, JavaScript, Vue, React, Rust, PHP, C#, Python)
-- Optional AI assistants (Claude Code and Codex) in a pane beside the editor. They can read or edit the open folder when you allow it, and every change or command waits for your approval. Nothing runs until you send a message, and Settings can turn them off. See [docs/assistant.md](docs/assistant.md).
+- **Terminal:** multiple sessions with your own shell, shell profiles and clickable file links.
+- **Workspace trust:** an untrusted folder opens in Restricted Mode, where Git, language servers and assistants stay off until you trust it.
+- **Language intelligence:** completions, hover, diagnostics and go to definition through language servers you install, such as `typescript-language-server`, `rust-analyzer` and `pyright`.
+- **Assistants (optional):** Claude Code and Codex (Claude Code and Codex) in a pane beside the editor. They can read or edit the open folder when you allow it, and every change or command waits for your approval. Nothing runs until you send a message, and Settings can turn them off. Codex folder access is experimental. See [docs/assistant.md](docs/assistant.md).
 
 ## Building from source
 
