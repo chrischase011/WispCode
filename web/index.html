@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>WispCode: a lightweight, local-first code editor</title>
+  <meta name="description" content="WispCode is a free, open-source desktop code editor. No account, no telemetry, no cloud service required. Download for Windows, macOS and Linux.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#141311">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/CascadiaCode.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script src="download.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#download">Skip to download</a>
+
+  <header class="top">
+    <a class="brand" href="./" aria-label="WispCode home">
+      <svg class="brand-mark" viewBox="0 0 256 256" aria-hidden="true" focusable="false">
+        <path class="steady" d="M52 200 H204 M52 152 H164" />
+        <path class="lift" d="M52 104 H112 C156 104 164 60 206 56" />
+      </svg>
+      <span>WispCode</span>
+    </a>
+    <nav aria-label="Site">
+      <ul>
+        <li><a href="#editor">Editor</a></li>
+        <li><a href="#tools">Tools</a></li>
+        <li><a href="#assistants">Assistants</a></li>
+        <li><a href="#download">Download</a></li>
+        <li><a href="https://github.com/chrischase011/WispCode">GitHub</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <h1 id="title">A code editor with less in it.</h1>
+      <p class="lede">WispCode is a lightweight, local-first desktop editor. Free and open source under the MIT license.</p>
+
+      <div class="pane" role="group" aria-label="What WispCode changes">
+        <div class="pane-head">
+          <span class="file">
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 1.5h5l3.5 3.5v9.5h-8.5z M9 1.5v3.5h3.5" /></svg>
+            <span>wispcode-<span data-version>1.0.0</span>.diff</span>
+          </span>
+          <span class="stat" aria-hidden="true"><span class="add">+4</span> <span class="del">−4</span></span>
+          <div class="apply">
+            <a class="btn primary" id="primary-download" href="https://github.com/chrischase011/WispCode/releases/latest">
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 2v8.5 M4.5 7l3.5 3.5L11.5 7 M3 13.5h10" /></svg>
+              <span id="primary-label">Download</span>
+            </a>
+            <span class="apply-meta" id="primary-meta" aria-live="polite">Latest release on GitHub</span>
+          </div>
+        </div>
+
+        <div class="hunk" aria-hidden="true">@@ -a usual editor +WispCode @@</div>
+        <ol class="diff">
+          <li class="del"><span class="ln">1</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>Sign in before you can edit.</li>
+          <li class="del"><span class="ln">2</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>Send usage data home.</li>
+          <li class="del"><span class="ln">3</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>Keep a cloud service running.</li>
+          <li class="del"><span class="ln">4</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>Start helpers you never asked for.</li>
+          <li class="add"><span class="ln">1</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Open a folder and edit, offline.</li>
+          <li class="add"><span class="ln">2</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Nothing runs until you ask for it.</li>
+          <li class="add"><span class="ln">3</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>A prompt before unsaved work is lost.</li>
+          <li class="add"><span class="ln">4</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>AI only when you ask, every change reviewed.</li>
+        </ol>
+      </div>
+
+      <p class="others" id="other-platforms">Also for macOS and Linux: <a href="#download">see all downloads</a>.</p>
+    </section>
+
+    <section class="hunk-section" id="editor" aria-labelledby="editor-title">
+      <p class="hunk-line" aria-hidden="true">@@ editor @@</p>
+      <h2 id="editor-title">The editor, and nothing in the way.</h2>
+      <figure class="shot">
+        <img src="images/wispcode-editor.png" width="1296" height="829" alt="WispCode with the WispCode source folder open: a file tree with Git status letters, a pnpm-lock.yaml tab in the editor, and a status bar showing the branch, Saved, cursor position, encoding and language." loading="lazy" decoding="async">
+        <figcaption>WispCode 1.0.0 on Windows, with its own source folder open. Ignored folders are dimmed; changed files carry Git letters.</figcaption>
+      </figure>
+      <ul class="lines">
+        <li><span class="mk" aria-hidden="true">+</span>Monaco editing with split groups, pinned tabs and a dot on every unsaved tab.</li>
+        <li><span class="mk" aria-hidden="true">+</span>Atomic saves, Auto Save, and warnings when a file changes on disk.</li>
+        <li><span class="mk" aria-hidden="true">+</span>A command palette and a keyboard shortcut for every command.</li>
+        <li><span class="mk" aria-hidden="true">+</span>Graphite Dark and Light, High Contrast, and your own themes with a contrast check.</li>
+      </ul>
+    </section>
+
+    <section class="hunk-section" id="tools" aria-labelledby="tools-title">
+      <p class="hunk-line" aria-hidden="true">@@ tools @@</p>
+      <h2 id="tools-title">The tools you reach for, built in.</h2>
+      <dl class="tools">
+        <div><dt>Terminal</dt><dd>Multiple sessions in your own shell, with saved profiles and clickable file links.</dd></div>
+        <div><dt>Search</dt><dd>Project-wide search with regular expressions and file filters. Replace with an inline preview, and skip files with unsaved edits.</dd></div>
+        <div><dt>Git</dt><dd>Side-by-side or inline diffs, stage, unstage, discard and commit, and change markers in the margin.</dd></div>
+        <div><dt>Language servers</dt><dd>Completions, hover, diagnostics, go to definition, rename and formatting through the servers you install.</dd></div>
+      </dl>
+      <p class="note">Untrusted folders open in Restricted Mode: Git, language servers and assistants stay off until you trust the folder.</p>
+    </section>
+
+    <section class="hunk-section" id="assistants" aria-labelledby="assistants-title">
+      <p class="hunk-line" aria-hidden="true">@@ assistants @@</p>
+      <h2 id="assistants-title">AI when you ask. Every change reviewed.</h2>
+      <div class="split">
+        <div class="copy">
+          <p>Claude Code and Codex can sit in a pane beside the editor, using your own installed and signed-in CLI. Nothing starts until you send a message, and Settings turns the pane off.</p>
+          <p>You choose what each chat may use: only the files you attach, the folder to read, or the folder to read and edit. Each change arrives as a diff to accept or reject, with Undo after. Commands wait for your approval.</p>
+          <p class="note">Codex folder access is experimental in 1.0.</p>
+        </div>
+        <figure class="card-demo">
+          <div class="card" aria-hidden="true">
+            <div class="card-head">
+              <svg viewBox="0 0 16 16" focusable="false"><path d="M4 1.5h5l3.5 3.5v9.5h-8.5z M9 1.5v3.5h3.5" /></svg>
+              <span>Change src/format.ts</span>
+              <span class="stat"><span class="add">+2</span> <span class="del">−1</span></span>
+            </div>
+            <div class="card-diff">
+              <div class="ctx"><span class="mk"> </span>export function formatBytes(n: number) {</div>
+              <div class="del"><span class="mk">−</span>  return n + ' B';</div>
+              <div class="add"><span class="mk">+</span>  if (n &lt; 1024) return `${n} B`;</div>
+              <div class="add"><span class="mk">+</span>  return `${(n / 1024).toFixed(1)} KB`;</div>
+              <div class="ctx"><span class="mk"> </span>}</div>
+            </div>
+            <div class="card-foot">
+              <span class="btn primary small">Accept</span>
+              <span class="btn small">Reject</span>
+            </div>
+          </div>
+          <figcaption>Illustration of an approval card. The change is an example.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="hunk-section download" id="download" aria-labelledby="download-title">
+      <p class="hunk-line" aria-hidden="true">@@ download @@</p>
+      <h2 id="download-title">Download WispCode <span data-version>1.0.0</span></h2>
+      <p class="status" id="download-status" aria-live="polite">Loading the latest release from GitHub…</p>
+      <table class="assets" id="assets">
+        <caption class="sr">Installers in the latest release</caption>
+        <thead><tr><th scope="col">Platform</th><th scope="col">File</th><th scope="col" class="num">Size</th></tr></thead>
+        <tbody id="asset-rows">
+          <tr><td>Windows, macOS, Linux</td><td><a href="https://github.com/chrischase011/WispCode/releases/latest">All files on GitHub</a></td><td class="num"></td></tr>
+        </tbody>
+      </table>
+      <div class="unsigned">
+        <h3>The installers are not code-signed yet</h3>
+        <ul>
+          <li><strong>Windows:</strong> SmartScreen may say "Windows protected your PC". Choose More info, then Run anyway.</li>
+          <li><strong>macOS:</strong> the first launch is blocked. Open System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
+          <li><strong>Linux:</strong> install the .deb package, or make the .AppImage executable and run it.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>WispCode is free and open source under the MIT license.</p>
+    <p><a href="https://github.com/chrischase011/WispCode">Source</a> · <a href="https://github.com/chrischase011/WispCode/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/chrischase011/WispCode/releases">All releases</a> · <a href="fonts/CascadiaCode-OFL.txt">Font license</a></p>
+  </footer>
+</body>
+</html>
