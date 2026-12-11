@@ -1,0 +1,134 @@
+/**
+ * User settings. The frontend owns the schema; the backend stores the object
+ * as-is in a versioned JSON file. Unknown keys are kept so a setting written by a
+ * newer version survives a round trip through this one.
+ */
+
+export type ThemePreference = 'system' | 'dark' | 'light';
+
+export interface Settings {
+  'workbench.theme': ThemePreference;
+  'editor.fontFamily': string;
+  'editor.fontSize': number;
+  'editor.lineHeight': number;
+  'editor.tabSize': number;
+  'editor.insertSpaces': boolean;
+  'editor.wordWrap': 'off' | 'on';
+  'editor.minimap': boolean;
+  'editor.renderWhitespace': 'none' | 'selection' | 'all';
+  'editor.lineNumbers': 'on' | 'relative' | 'off';
+  'files.trimTrailingWhitespace': boolean;
+  'files.insertFinalNewline': boolean;
+  'explorer.hiddenNames': string;
+}
+
+export type SettingKey = keyof Settings;
+
+export const DEFAULT_FONT_FAMILY =
+  '"Cascadia Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
+
+export const defaults: Settings = {
+  'workbench.theme': 'system',
+  'editor.fontFamily': DEFAULT_FONT_FAMILY,
+  'editor.fontSize': 14,
+  'editor.lineHeight': 1.55,
+  'editor.tabSize': 4,
+  'editor.insertSpaces': true,
+  'editor.wordWrap': 'off',
+  'editor.minimap': false,
+  'editor.renderWhitespace': 'selection',
+  'editor.lineNumbers': 'on',
+  'files.trimTrailingWhitespace': false,
+  'files.insertFinalNewline': false,
+  'explorer.hiddenNames': '.git, .DS_Store, Thumbs.db',
+};
+
+type Validator<T> = (value: unknown) => T | undefined;
+
+const oneOf =
+  <T extends string>(...options: readonly T[]): Validator<T> =>
+  (value) =>
+    typeof value === 'string' && (options as readonly string[]).includes(value) ? (value as T) : undefined;
+
+const bool: Validator<boolean> = (value) => (typeof value === 'boolean' ? value : undefined);
+
+const number =
+  (min: number, max: number, step?: number): Validator<number> =>
+  (value) => {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) return undefined;
+    return step ? Math.round(value / step) * step : value;
+  };
+
+const text =
+  (maxLength: number): Validator<string> =>
+  (value) =>
+    typeof value === 'string' && value.length <= maxLength ? value : undefined;
+
+const validators: { [K in SettingKey]: Validator<Settings[K]> } = {
+  'workbench.theme': oneOf('system', 'dark', 'light'),
+  'editor.fontFamily': (value) => {
+    const v = text(300)(value)?.trim();
+    return v ? v : undefined;
+  },
+  'editor.fontSize': number(8, 40, 1),
+  'editor.lineHeight': number(1, 3, 0.05),
+  'editor.tabSize': number(1, 8, 1),
+  'editor.insertSpaces': bool,
+  'editor.wordWrap': oneOf('off', 'on'),
+  'editor.minimap': bool,
+  'editor.renderWhitespace': oneOf('none', 'selection', 'all'),
+  'editor.lineNumbers': oneOf('on', 'relative', 'off'),
+  'files.trimTrailingWhitespace': bool,
+  'files.insertFinalNewline': bool,
+  'explorer.hiddenNames': text(2000),
+};
+
+export function isSettingKey(key: string): key is SettingKey {
+  return key in validators;
+}
+
+export function validateSetting<K extends SettingKey>(key: K, value: unknown): Settings[K] | undefined {
+  return validators[key](value);
+}
+
+export interface ValidationResult {
+  settings: Settings;
+  /** Keys this version does not know; kept and written back unchanged. */
+  unknown: Record<string, unknown>;
+  /** Known keys whose stored values were invalid and replaced with defaults. */
+  rejected: SettingKey[];
+}
+
+export function validateSettings(raw: Record<string, unknown>): ValidationResult {
+  const settings: Settings = { ...defaults };
+  const unknown: Record<string, unknown> = {};
+  const rejected: SettingKey[] = [];
+  for (const [key, value] of Object.entries(raw)) {
+    if (!isSettingKey(key)) {
+      unknown[key] = value;
+      continue;
+    }
+    const valid = validateSetting(key, value);
+    if (valid === undefined) rejected.push(key);
+    else (settings as unknown as Record<string, unknown>)[key] = valid;
+  }
+  return { settings, unknown, rejected };
+}
+
+/** Only values that differ from the defaults are stored. */
+export function serializeSettings(settings: Settings, unknown: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...unknown };
+  for (const key of Object.keys(defaults) as SettingKey[]) {
+    if (settings[key] !== defaults[key]) out[key] = settings[key];
+  }
+  return out;
+}
+
+export function parseHiddenNames(value: string): Set<string> {
+  return new Set(
+    value
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+}

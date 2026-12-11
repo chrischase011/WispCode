@@ -1,0 +1,31 @@
+/* Scrollbars drawn from the palette instead of the webview defaults. WebView2 and
+   WebKit use the ::-webkit-scrollbar rules below; setting scrollbar-color there
+   would override them, so the standard properties apply only where those
+   pseudo-elements are unsupported. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ground-active) transparent;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ground-active);
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--line-strong);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}

@@ -1,0 +1,83 @@
+import { invoke } from '@tauri-apps/api/core';
+import type {
+  DirListing,
+  FileVersion,
+  IpcErrorKind,
+  RecentWorkspace,
+  SettingsLoad,
+  TextFile,
+  WorkspaceInfo,
+} from '@/types/ipc';
+
+/** A failure reported by the native backend, with a message safe to show. */
+export class IpcError extends Error {
+  readonly kind: IpcErrorKind;
+
+  constructor(kind: IpcErrorKind, message: string) {
+    super(message);
+    this.name = 'IpcError';
+    this.kind = kind;
+  }
+}
+
+const KNOWN_KINDS = new Set<string>([
+  'noWorkspace',
+  'outsideWorkspace',
+  'invalidPath',
+  'notFound',
+  'permissionDenied',
+  'readOnly',
+  'conflict',
+  'binary',
+  'tooLarge',
+  'encoding',
+  'isDirectory',
+  'invalidSettings',
+  'io',
+  'internal',
+]);
+
+export function toIpcError(error: unknown): IpcError {
+  if (error instanceof IpcError) return error;
+  if (typeof error === 'object' && error !== null && 'kind' in error && 'message' in error) {
+    const { kind, message } = error;
+    if (typeof kind === 'string' && typeof message === 'string') {
+      return new IpcError(KNOWN_KINDS.has(kind) ? (kind as IpcErrorKind) : 'unknown', message);
+    }
+  }
+  return new IpcError('unknown', 'Something went wrong while talking to the app backend.');
+}
+
+/** True when running inside the Tauri webview rather than a plain browser. */
+export function isDesktop(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  if (!isDesktop()) {
+    throw new IpcError('unavailable', 'This action needs the WispCode desktop app.');
+  }
+  try {
+    return await invoke<T>(command, args);
+  } catch (error) {
+    throw toIpcError(error);
+  }
+}
+
+export const ipc = {
+  workspacePick: () => call<WorkspaceInfo | null>('workspace_pick'),
+  workspaceRestore: () => call<WorkspaceInfo | null>('workspace_restore'),
+  workspaceRecent: () => call<RecentWorkspace[]>('workspace_recent'),
+  workspaceOpenRecent: (path: string) => call<WorkspaceInfo>('workspace_open_recent', { path }),
+  workspaceForgetRecent: (path: string) => call<null>('workspace_forget_recent', { path }),
+  workspaceClose: () => call<null>('workspace_close'),
+
+  listDir: (path: string) => call<DirListing>('fs_list_dir', { path }),
+  readText: (path: string) => call<TextFile>('fs_read_text', { path }),
+  stat: (path: string) => call<FileVersion | null>('fs_stat', { path }),
+  writeText: (path: string, content: string, bom: boolean, expected: FileVersion | null) =>
+    call<FileVersion>('fs_write_text', { path, content, bom, expected }),
+
+  settingsLoad: () => call<SettingsLoad>('settings_load'),
+  settingsSave: (settings: Record<string, unknown>) => call<null>('settings_save', { settings }),
+};

@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Frontend build output
+dist/
+
+# Rust build output
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Test and coverage output
+coverage/
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+*.log
+
+# Local environment files
+.env
+.env.*
+!.env.example

@@ -1,0 +1,7 @@
+// Workbench foundation stylesheet. Order matters: tokens first, then element
+// defaults, then shared controls.
+@use 'tokens';
+@use 'reset';
+@use 'scrollbars';
+@use 'utilities';
+@use 'controls';

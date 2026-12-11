@@ -1,0 +1,64 @@
+// Shapes returned by the Rust commands in src-tauri/src. Keep in sync with the
+// `#[serde(rename_all = "camelCase")]` structs there.
+
+export type EntryKind = 'file' | 'directory';
+
+export interface DirEntry {
+  name: string;
+  kind: EntryKind;
+  symlink: boolean;
+}
+
+export interface DirListing {
+  entries: DirEntry[];
+  truncated: boolean;
+  skipped: number;
+}
+
+export interface FileVersion {
+  mtimeMs: number;
+  size: number;
+}
+
+export type LineEnding = 'lf' | 'crlf';
+
+export interface TextFile {
+  content: string;
+  version: FileVersion;
+  bom: boolean;
+  eol: LineEnding;
+  readonly: boolean;
+}
+
+export interface WorkspaceInfo {
+  name: string;
+  displayPath: string;
+}
+
+export interface RecentWorkspace {
+  name: string;
+  path: string;
+}
+
+export interface SettingsLoad {
+  settings: Record<string, unknown>;
+  notice: string | null;
+}
+
+export type IpcErrorKind =
+  | 'noWorkspace'
+  | 'outsideWorkspace'
+  | 'invalidPath'
+  | 'notFound'
+  | 'permissionDenied'
+  | 'readOnly'
+  | 'conflict'
+  | 'binary'
+  | 'tooLarge'
+  | 'encoding'
+  | 'isDirectory'
+  | 'invalidSettings'
+  | 'io'
+  | 'internal'
+  | 'unavailable'
+  | 'unknown';

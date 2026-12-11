@@ -1,0 +1,45 @@
+// Design tokens. Colors come from src/themes/palette.ts as CSS custom properties
+// at runtime (themes swap them live); the values here only cover the first paint
+// before the palette is applied. Keep tokens as custom properties, not Sass
+// variables, so themes can override them.
+
+:root {
+  --font-ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Ubuntu, Cantarell, sans-serif;
+  --font-code: 'Cascadia Mono', 'Cascadia Code', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 19px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+
+  --rail-width: 44px;
+  --tab-height: 34px;
+  --status-height: 24px;
+  --row-height: 22px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration: 160ms;
+
+  --ground-rail: #141311;
+  --ground-side: #1a1917;
+  --ground-editor: #1f1d1a;
+  --ink: #ebe5da;
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration: 0ms;
+  }
+}
