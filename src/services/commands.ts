@@ -13,6 +13,8 @@ export interface CommandDefinition {
   enabled?: () => boolean;
   /** Commands that make no sense in the palette (e.g. "close dialog") set this to false. */
   palette?: boolean;
+  /** Whether the shortcut still works while a terminal has focus; other keys go to the shell. */
+  inTerminal?: boolean;
   run: () => void | Promise<void>;
 }
 
@@ -91,11 +93,12 @@ export class CommandRegistry {
   }
 
   /** Runs the command bound to a keyboard event. Returns true when one ran. */
-  handleKeyEvent(event: KeyboardEvent): boolean {
+  handleKeyEvent(event: KeyboardEvent, context: { inTerminal?: boolean } = {}): boolean {
     const chord = eventToChord(event);
     if (!chord) return false;
     const command = this.byChord.get(chord);
     if (!command || !(command.enabled?.() ?? true)) return false;
+    if (context.inTerminal && !command.inTerminal) return false;
     event.preventDefault();
     event.stopPropagation();
     void this.execute(command.id);

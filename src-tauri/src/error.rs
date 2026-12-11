@@ -30,6 +30,12 @@ pub enum AppError {
     IsDirectory,
     #[error("A file with that name already exists.")]
     AlreadyExists,
+    #[error("No shell was found. Set one in Settings under Terminal.")]
+    ShellNotFound,
+    #[error("That terminal has already closed.")]
+    TerminalClosed,
+    #[error("Too many terminals are open. Close one and try again.")]
+    TooManyTerminals,
     #[error("Settings could not be saved: {0}")]
     InvalidSettings(String),
     #[error("A file system error occurred ({0}).")]
@@ -54,6 +60,9 @@ impl AppError {
             Self::Encoding => "encoding",
             Self::IsDirectory => "isDirectory",
             Self::AlreadyExists => "alreadyExists",
+            Self::ShellNotFound => "shellNotFound",
+            Self::TerminalClosed => "terminalClosed",
+            Self::TooManyTerminals => "tooManyTerminals",
             Self::InvalidSettings(_) => "invalidSettings",
             Self::Io(_) => "io",
             Self::Internal => "internal",

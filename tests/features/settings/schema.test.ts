@@ -35,6 +35,18 @@ describe('validateSettings', () => {
     expect(validateSettings({ 'editor.fontSize': 13.6 }).settings['editor.fontSize']).toBe(14);
   });
 
+  it('validates terminal settings', () => {
+    const { settings, rejected } = validateSettings({
+      'terminal.shell': '  C:\\Tools\\nu.exe ',
+      'terminal.fontSize': 4,
+      'terminal.scrollback': 12345,
+    });
+    expect(settings['terminal.shell']).toBe('C:\\Tools\\nu.exe');
+    expect(settings['terminal.fontSize']).toBe(defaults['terminal.fontSize']);
+    expect(settings['terminal.scrollback']).toBe(12300);
+    expect(rejected).toEqual(['terminal.fontSize']);
+  });
+
   it('rejects an empty font family', () => {
     expect(validateSettings({ 'editor.fontFamily': '   ' }).rejected).toEqual(['editor.fontFamily']);
   });

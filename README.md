@@ -1,0 +1,99 @@
+# WispCode
+
+A lightweight, local-first desktop code editor. WispCode is built for developers who want a fast, quiet, keyboard-friendly editor that respects their machine: low memory, no account, no telemetry, and no cloud service required to edit code.
+
+> **Status: early development.** WispCode is not released yet. Windows is the verified platform; macOS and Linux builds are expected to work but are not yet tested.
+
+## Features
+
+Available now:
+
+- **Workspace:** open a folder, a lazily loaded file tree, recent folders, and tabs restored per folder.
+- **Editing:** a Monaco editor with syntax highlighting, sticky scroll, find and replace, and line-ending and BOM controls.
+- **Safe saving:** atomic writes, detection of files changed or deleted on disk, and prompts before unsaved work is lost.
+- **Tabs:** drag to reorder, plus Close, Close Others, Close to the Right and Close All from the tab context menu.
+- **Command palette:** every action in one searchable list, with its keyboard shortcut.
+- **Themes:**
+  - Built-in themes: Graphite & Ember (dark and light) and High Contrast (dark and light, WCAG AAA text contrast).
+  - Your own themes as JSON files, reloaded live as you save them.
+  - A visual theme editor with a contrast check for every color pair.
+- **Settings:** validated settings for editor font, size, indentation, wrapping, whitespace and more.
+
+In progress:
+
+- Integrated terminal (multiple sessions, your own shell)
+- Workspace trust
+- Language intelligence through language servers (TypeScript, JavaScript, Vue, React, Rust, PHP, C#, Python)
+- Optional AI assistants (Claude Code and Codex), off unless you enable them
+
+## Building from source
+
+### Prerequisites
+
+- [Node.js](https://nodejs.org/) 24 or newer, with [pnpm](https://pnpm.io/) 12
+- [Rust](https://rustup.rs/) 1.92 or newer
+- The [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. On Windows this means WebView2, which ships with Windows 11.
+
+### Run in development
+
+```sh
+pnpm install
+pnpm tauri dev
+```
+
+The first run compiles the Rust backend and takes a few minutes; later runs are fast.
+
+### Build installers
+
+```sh
+pnpm tauri build
+```
+
+Installers are written to `src-tauri/target/release/bundle/`.
+
+## Checks
+
+| Command | What it runs |
+| --- | --- |
+| `pnpm typecheck` | TypeScript and Vue type checking |
+| `pnpm lint` | ESLint |
+| `pnpm test` | Frontend unit tests (Vitest) |
+| `pnpm build` | Type check and production frontend build |
+| `pnpm check:rust` | `cargo fmt --check`, Clippy with warnings as errors, and Rust tests |
+
+## Custom themes
+
+Themes live in the `themes` folder of WispCode's configuration directory. Run **Preferences: Open Themes Folder** from the command palette to open it. A theme file only needs a name and a scheme; any color it leaves out comes from the built-in theme it extends:
+
+```json
+{
+  "format": "wisp-theme",
+  "version": 1,
+  "name": "Night Shift",
+  "scheme": "dark",
+  "colors": { "editor": "#14171c", "ember": "#6cb6ff" },
+  "syntax": { "keyword": "#c4a7ff" }
+}
+```
+
+**Preferences: New Theme from Current** writes a complete file to start from. **Preferences: Edit Current Theme** opens the visual editor.
+
+## Project layout
+
+```text
+src/                Vue 3 + TypeScript workbench
+  features/         Feature areas (editor, explorer, settings, themes, command palette)
+    */components/   Vue components for that feature
+  stores/           Pinia stores for shared state
+  services/         IPC, commands and keybindings
+  themes/           Theme format, built-in themes and contrast checks
+  styles/           Global SCSS partials and design tokens
+src-tauri/          Rust backend (Tauri 2): file access, settings, themes, terminal
+tests/              Frontend tests, mirroring src/
+```
+
+The webview never receives broad file system access. All file operations go through typed commands in the Rust backend, which keep every path inside the open folder.
+
+## License
+
+MIT

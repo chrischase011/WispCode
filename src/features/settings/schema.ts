@@ -25,6 +25,9 @@ export interface Settings {
   'files.trimTrailingWhitespace': boolean;
   'files.insertFinalNewline': boolean;
   'explorer.hiddenNames': string;
+  'terminal.shell': string;
+  'terminal.fontSize': number;
+  'terminal.scrollback': number;
 }
 
 export type SettingKey = keyof Settings;
@@ -48,6 +51,9 @@ export const defaults: Settings = {
   'files.trimTrailingWhitespace': false,
   'files.insertFinalNewline': false,
   'explorer.hiddenNames': '.git, .DS_Store, Thumbs.db',
+  'terminal.shell': '',
+  'terminal.fontSize': 13,
+  'terminal.scrollback': 5000,
 };
 
 type Validator<T> = (value: unknown) => T | undefined;
@@ -104,6 +110,9 @@ const validators: { [K in SettingKey]: Validator<Settings[K]> } = {
   'files.trimTrailingWhitespace': bool,
   'files.insertFinalNewline': bool,
   'explorer.hiddenNames': text(2000),
+  'terminal.shell': (value) => text(500)(value)?.trim(),
+  'terminal.fontSize': number(8, 40, 1),
+  'terminal.scrollback': number(100, 100000, 100),
 };
 
 export function isSettingKey(key: string): key is SettingKey {

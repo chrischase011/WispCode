@@ -58,6 +58,9 @@ export type IpcErrorKind =
   | 'encoding'
   | 'isDirectory'
   | 'alreadyExists'
+  | 'shellNotFound'
+  | 'terminalClosed'
+  | 'tooManyTerminals'
   | 'invalidSettings'
   | 'io'
   | 'internal'
@@ -68,4 +71,13 @@ export interface ThemeFileEntry {
   fileName: string;
   content: string | null;
   error: string | null;
+}
+
+export interface TerminalInfo {
+  id: number;
+  shell: string;
+}
+
+export interface TerminalExit {
+  code: number | null;
 }

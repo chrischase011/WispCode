@@ -211,6 +211,39 @@ const lightThemes = computed(() => themes.all.filter((t) => t.palette.scheme ===
         </div>
       </fieldset>
 
+      <fieldset class="group">
+        <legend>Terminal</legend>
+        <div class="setting">
+          <label class="label" for="s-shell">Shell</label>
+          <input
+            id="s-shell"
+            class="field"
+            type="text"
+            spellcheck="false"
+            placeholder="Detect automatically"
+            :value="settings.values['terminal.shell']"
+            :aria-invalid="invalid.has('terminal.shell')"
+            aria-describedby="s-shell-help"
+            @change="onText('terminal.shell', $event)"
+          />
+          <p id="s-shell-help" class="help">Full path to a shell program. Applies to new terminals.</p>
+        </div>
+        <div class="row">
+          <div class="setting">
+            <label class="label" for="s-term-size">Font size</label>
+            <input id="s-term-size" class="field" type="number" min="8" max="40" step="1" :value="settings.values['terminal.fontSize']" :aria-invalid="invalid.has('terminal.fontSize')" @change="onNumber('terminal.fontSize', $event)" />
+          </div>
+          <div class="setting">
+            <label class="label" for="s-scrollback">Scrollback lines</label>
+            <input id="s-scrollback" class="field" type="number" min="100" max="100000" step="100" :value="settings.values['terminal.scrollback']" :aria-invalid="invalid.has('terminal.scrollback')" @change="onNumber('terminal.scrollback', $event)" />
+          </div>
+        </div>
+        <p v-if="invalid.has('terminal.fontSize') || invalid.has('terminal.scrollback')" class="error" role="alert">
+          <CircleAlert :size="14" :stroke-width="1.75" aria-hidden="true" />
+          Font size must be 8–40 and scrollback 100–100,000 lines.
+        </p>
+      </fieldset>
+
       <div class="footer">
         <button type="button" class="btn" @click="resetAll">Reset all settings</button>
       </div>

@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type * as Monaco from 'monaco-editor/editor/editor.api';
 import { loadMonaco } from '../loader';
+import { setActiveEditor } from '../activeEditor';
 import { useDocuments } from '@/stores/documents';
 import { useEditorStatus } from '@/stores/editorStatus';
 import { useNotices } from '@/stores/notices';
@@ -112,6 +113,7 @@ onMounted(async () => {
     model: null,
     theme: api.EDITOR_THEME,
   });
+  setActiveEditor(editor);
   disposables.push(editor.onDidChangeCursorSelection(updateCursor));
   show(documents.activePath);
 });
@@ -156,6 +158,7 @@ watch(
 onBeforeUnmount(() => {
   if (editor && shownPath) documents.saveViewState(shownPath, editor.saveViewState());
   for (const d of disposables) d.dispose();
+  setActiveEditor(null);
   editor?.dispose();
   editor = null;
 });

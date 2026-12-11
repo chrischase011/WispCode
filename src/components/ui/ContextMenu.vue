@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Check } from 'lucide-vue-next';
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import KeyChord from './KeyChord.vue';
 
@@ -10,6 +11,8 @@ export interface MenuItem {
   disabled?: boolean;
   /** Draws a divider above this item. */
   separated?: boolean;
+  /** Set for on/off items; shows a check mark when true. */
+  checked?: boolean;
 }
 
 const props = defineProps<{
@@ -18,18 +21,22 @@ const props = defineProps<{
   x: number;
   y: number;
   label: string;
+  /** Where focus goes when the menu closes; defaults to the element focused when it opened. */
+  returnFocus?: HTMLElement | null;
 }>();
 
 const emit = defineEmits<{
   select: [id: string];
   close: [];
+  /** Left or right arrow, so a menu bar can move to the neighbouring menu. */
+  sideways: [direction: 1 | -1];
 }>();
 
 const menu = ref<HTMLElement | null>(null);
 const position = ref({ left: props.x, top: props.y });
 const current = ref(-1);
 // Focus returns to whatever had it before the menu opened (the tab, usually).
-const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+const returnFocus = props.returnFocus !== undefined ? props.returnFocus : document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
 const EDGE = 4;
 
@@ -39,7 +46,7 @@ function enabledIndexes(): number[] {
 
 function focusItem(index: number): void {
   current.value = index;
-  menu.value?.querySelectorAll<HTMLElement>('[role="menuitem"]')[index]?.focus();
+  menu.value?.querySelectorAll<HTMLElement>('.item')[index]?.focus();
 }
 
 function step(direction: 1 | -1): void {
@@ -78,6 +85,10 @@ function onKeyDown(event: KeyboardEvent): void {
       break;
     case 'Escape':
       close(true);
+      break;
+    case 'ArrowLeft':
+    case 'ArrowRight':
+      emit('sideways', event.key === 'ArrowRight' ? 1 : -1);
       break;
     case 'Tab':
       close(false);
@@ -137,13 +148,15 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="item"
-          role="menuitem"
+          :role="item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'"
+          :aria-checked="item.checked"
           tabindex="-1"
           :disabled="item.disabled"
           :aria-disabled="item.disabled"
           @click="choose(item)"
           @pointermove="!item.disabled && focusItem(index)"
         >
+          <span class="mark"><Check v-if="item.checked" :size="14" :stroke-width="2" aria-hidden="true" /></span>
           <span class="label">{{ item.label }}</span>
           <KeyChord v-if="item.chord" :chord="item.chord" class="chord" />
         </button>
@@ -203,7 +216,17 @@ onBeforeUnmount(() => {
   }
 }
 
+.mark {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  flex: none;
+  margin-right: calc(var(--space-2) - var(--space-4));
+  color: var(--ember-ink);
+}
+
 .label {
+  flex: 1;
   white-space: nowrap;
 }
 

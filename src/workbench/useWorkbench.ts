@@ -1,16 +1,21 @@
 import { watch } from 'vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { commands } from '@/services/commands';
-import { isDesktop } from '@/services/ipc';
+import { IpcError, ipc, isDesktop } from '@/services/ipc';
 import { useDocuments } from '@/stores/documents';
 import { useExplorer } from '@/stores/explorer';
 import { useLayout } from '@/stores/layout';
 import { useNotices } from '@/stores/notices';
 import { useSettings } from '@/stores/settings';
+import { useTerminals } from '@/stores/terminals';
 import { useThemes } from '@/stores/themes';
 import { useWorkspace } from '@/stores/workspace';
 import { useDialog } from '@/stores/dialog';
+import { usePrompt } from '@/stores/prompt';
+import { nameProblem } from '@/features/explorer/names';
+import { parentPath } from '@/features/explorer/tree';
 import { loadTabs, saveTabs } from './session';
+import { pasteIntoEditor, runEditorAction } from '@/features/editor/activeEditor';
 
 /**
  * Coordinates the stores for actions that span them: switching folders safely,
@@ -25,14 +30,22 @@ export function useWorkbench() {
   const themes = useThemes();
   const notices = useNotices();
   const dialog = useDialog();
+  const terminals = useTerminals();
+  const prompt = usePrompt();
 
-  async function afterFolderOpened(): Promise<void> {
+  async function restoreFolder(): Promise<void> {
     await explorer.openRoot();
     const folder = workspace.info?.displayPath;
     if (!folder) return;
     const { paths, active } = loadTabs(folder);
     for (const path of paths) await documents.open(path, { activate: false });
     if (active) documents.activate(active);
+  }
+
+  // Terminals started in the old folder end with it.
+  async function afterFolderOpened(): Promise<void> {
+    terminals.closeAll();
+    await restoreFolder();
   }
 
   async function openFolder(): Promise<void> {
@@ -47,6 +60,7 @@ export function useWorkbench() {
 
   async function closeFolder(): Promise<void> {
     if (!(await documents.closeAll())) return;
+    terminals.closeAll();
     explorer.reset();
     await workspace.close();
   }
@@ -57,6 +71,49 @@ export function useWorkbench() {
     notices.info(`Created ${id.slice('user:'.length)}.json in your themes folder. Edits there apply as you save.`);
   }
 
+  // The explorer's selected folder, or the folder of its selected file; the root otherwise.
+  function targetFolder(): string {
+    const selected = explorer.activePath;
+    if (!selected) return '';
+    const row = explorer.entryRows().find((r) => r.path === selected);
+    return row?.kind === 'directory' ? selected : parentPath(selected);
+  }
+
+  async function createEntry(directory: boolean): Promise<void> {
+    const folder = targetFolder();
+    const name = await prompt.ask({
+      label: directory ? 'New folder name' : 'New file name',
+      placeholder: directory ? 'Folder name' : 'File name, for example index.ts',
+      hint: `Created in ${folder || workspace.info?.name || 'the workspace'}.`,
+      validate: nameProblem,
+    });
+    if (!name) return;
+    const path = folder ? `${folder}/${name}` : name;
+    try {
+      await ipc.fsCreate(path, directory);
+    } catch (error) {
+      if (error instanceof IpcError && error.kind === 'alreadyExists') {
+        notices.error(`"${name}" already exists in ${folder || 'the workspace root'}.`);
+        return;
+      }
+      throw error;
+    }
+    if (folder) await explorer.expand(folder);
+    await explorer.refresh();
+    await explorer.reveal(path);
+    if (!directory) await documents.open(path);
+  }
+
+  async function showAbout(): Promise<void> {
+    await dialog.ask({
+      title: 'WispCode',
+      message: `Version ${__APP_VERSION__}`,
+      detail: 'A lightweight, local-first code editor.',
+      buttons: [{ id: 'ok', label: 'OK', kind: 'primary' }],
+      cancelId: 'ok',
+    });
+  }
+
   async function startup(): Promise<void> {
     await Promise.all([settings.load(), themes.load()]);
     void themes.startWatching();
@@ -64,6 +121,8 @@ export function useWorkbench() {
       notices.warning('WispCode is running outside the desktop app. Files cannot be opened here.');
       return;
     }
+    // Shells from before a webview reload have no view left.
+    await ipc.terminalKillAll().catch(() => undefined);
     if (await workspace.restore()) await afterFolderOpened();
     else await workspace.refreshRecent();
   }
@@ -112,7 +171,8 @@ export function useWorkbench() {
     const onKey = (event: KeyboardEvent) => {
       // While a dialog is open only it handles keys.
       if (dialog.current) return;
-      if (commands.handleKeyEvent(event)) return;
+      const inTerminal = (event.target as HTMLElement | null)?.closest('.xterm') != null;
+      if (commands.handleKeyEvent(event, { inTerminal })) return;
       if (import.meta.env.PROD) blockBrowserShortcuts(event);
     };
     window.addEventListener('keydown', onKey, { capture: true });
@@ -144,8 +204,10 @@ export function useWorkbench() {
     const hasFolder = () => workspace.info !== null;
     const hasDoc = () => documents.active !== null;
     const disposers = [
-      commands.register({ id: 'workbench.palette', title: 'Show All Commands', category: 'View', keybinding: 'Mod+Shift+P', palette: false, run: () => { layout.paletteOpen = true; } }),
+      commands.register({ id: 'workbench.palette', title: 'Show All Commands', category: 'View', keybinding: 'Mod+Shift+P', palette: false, inTerminal: true, run: () => { layout.paletteOpen = true; } }),
       commands.register({ id: 'workspace.open', title: 'Open Folder…', category: 'File', keybinding: 'Mod+O', run: openFolder }),
+      commands.register({ id: 'file.new', title: 'New File…', category: 'File', keybinding: 'Mod+N', enabled: hasFolder, run: () => createEntry(false) }),
+      commands.register({ id: 'file.newFolder', title: 'New Folder…', category: 'File', enabled: hasFolder, run: () => createEntry(true) }),
       commands.register({ id: 'workspace.close', title: 'Close Folder', category: 'File', enabled: hasFolder, run: closeFolder }),
       commands.register({ id: 'file.save', title: 'Save', category: 'File', keybinding: 'Mod+S', enabled: hasDoc, run: async () => { await documents.save(); } }),
       commands.register({ id: 'file.saveAll', title: 'Save All', category: 'File', keybinding: 'Mod+Alt+S', enabled: () => documents.dirtyDocs.length > 0, run: async () => { await documents.saveAll(); } }),
@@ -154,11 +216,29 @@ export function useWorkbench() {
       commands.register({ id: 'editor.closeOthers', title: 'Close Other Editors', category: 'View', enabled: () => documents.docs.length > 1, run: async () => { if (documents.activePath) await documents.closeOthers(documents.activePath); } }),
       commands.register({ id: 'editor.closeToRight', title: 'Close Editors to the Right', category: 'View', enabled: () => documents.docs.length > 1 && documents.docs.at(-1)?.path !== documents.activePath, run: async () => { if (documents.activePath) await documents.closeToRight(documents.activePath); } }),
       commands.register({ id: 'editor.closeAll', title: 'Close All Editors', category: 'View', keybinding: 'Mod+Shift+W', enabled: hasDoc, run: async () => { await documents.closeAll(); } }),
+      // Monaco owns these keys; the commands exist for menus and the palette.
+      commands.register({ id: 'edit.undo', title: 'Undo', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('undo'); } }),
+      commands.register({ id: 'edit.redo', title: 'Redo', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('redo'); } }),
+      commands.register({ id: 'edit.cut', title: 'Cut', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('editor.action.clipboardCutAction'); } }),
+      commands.register({ id: 'edit.copy', title: 'Copy', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('editor.action.clipboardCopyAction'); } }),
+      commands.register({ id: 'edit.paste', title: 'Paste', category: 'Edit', enabled: () => hasDoc() && !documents.active?.readonly, run: async () => { pasteIntoEditor(await ipc.clipboardReadText()); } }),
+      commands.register({ id: 'edit.toggleComment', title: 'Toggle Line Comment', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('editor.action.commentLine'); } }),
+      commands.register({ id: 'go.line', title: 'Go to Line…', category: 'Go', enabled: hasDoc, run: () => { runEditorAction('editor.action.gotoLine'); } }),
+      commands.register({ id: 'view.wordWrap', title: 'Toggle Word Wrap', category: 'View', run: () => { settings.update('editor.wordWrap', settings.values['editor.wordWrap'] === 'on' ? 'off' : 'on'); } }),
+      commands.register({ id: 'view.minimap', title: 'Toggle Minimap', category: 'View', run: () => { settings.update('editor.minimap', !settings.values['editor.minimap']); } }),
+      commands.register({ id: 'workspace.openRecent', title: 'Open Recent Folder…', category: 'File', enabled: () => workspace.recent.length > 0, run: async () => { await workspace.refreshRecent(); layout.recentPickerOpen = true; } }),
+      commands.register({ id: 'help.about', title: 'About WispCode', category: 'Help', run: showAbout }),
+      commands.register({ id: 'edit.find', title: 'Find', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('actions.find'); } }),
+      commands.register({ id: 'edit.replace', title: 'Replace', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('editor.action.startFindReplaceAction'); } }),
+      commands.register({ id: 'edit.selectAll', title: 'Select All', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('editor.action.selectAll'); } }),
       commands.register({ id: 'editor.next', title: 'Next Editor', category: 'View', keybinding: 'Ctrl+PageDown', enabled: () => documents.docs.length > 1, run: () => { documents.cycle(1); } }),
       commands.register({ id: 'editor.previous', title: 'Previous Editor', category: 'View', keybinding: 'Ctrl+PageUp', enabled: () => documents.docs.length > 1, run: () => { documents.cycle(-1); } }),
       commands.register({ id: 'editor.revealInExplorer', title: 'Reveal Active File in Explorer', category: 'View', enabled: hasDoc, run: async () => { if (documents.activePath) { layout.showView('explorer'); await explorer.reveal(documents.activePath); } } }),
       commands.register({ id: 'view.toggleSidebar', title: 'Toggle Side Bar', category: 'View', keybinding: 'Mod+B', run: () => { layout.sidebarVisible = !layout.sidebarVisible; } }),
       commands.register({ id: 'view.explorer', title: 'Show Explorer', category: 'View', keybinding: 'Mod+Shift+E', run: () => { layout.showView('explorer'); requestAnimationFrame(() => document.getElementById('explorer-tree')?.focus()); } }),
+      commands.register({ id: 'terminal.toggle', title: 'Toggle Terminal', category: 'Terminal', keybinding: 'Ctrl+`', inTerminal: true, enabled: isDesktop, run: () => terminals.toggle() }),
+      commands.register({ id: 'terminal.new', title: 'New Terminal', category: 'Terminal', keybinding: 'Ctrl+Shift+`', inTerminal: true, enabled: isDesktop, run: async () => { await terminals.create(); } }),
+      commands.register({ id: 'terminal.kill', title: 'Kill Active Terminal', category: 'Terminal', enabled: () => terminals.activeKey !== null, run: () => { if (terminals.activeKey !== null) terminals.close(terminals.activeKey); } }),
       commands.register({ id: 'view.settings', title: 'Open Settings', category: 'Preferences', keybinding: 'Mod+,', run: () => { layout.showView('settings'); } }),
       commands.register({ id: 'explorer.refresh', title: 'Refresh Explorer', category: 'Explorer', enabled: hasFolder, run: () => explorer.refresh() }),
       commands.register({ id: 'explorer.collapseAll', title: 'Collapse Folders in Explorer', category: 'Explorer', enabled: hasFolder, run: () => { explorer.collapseAll(); } }),
@@ -182,6 +262,8 @@ export function useWorkbench() {
 
 /** Stops webview shortcuts (reload, print, page find) that would disrupt the app. */
 function blockBrowserShortcuts(event: KeyboardEvent): void {
+  // xterm ignores already-handled keys and cancels the ones it uses (Ctrl+R, Ctrl+F) itself.
+  if ((event.target as HTMLElement | null)?.closest('.xterm')) return;
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
   if (event.key === 'F5' || event.key === 'F7' || (mod && ['r', 'p', 'j'].includes(key) && !event.altKey)) {

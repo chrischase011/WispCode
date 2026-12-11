@@ -1,10 +1,12 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, type Channel } from '@tauri-apps/api/core';
 import type {
   DirListing,
   FileVersion,
   IpcErrorKind,
   RecentWorkspace,
   SettingsLoad,
+  TerminalExit,
+  TerminalInfo,
   TextFile,
   ThemeFileEntry,
   WorkspaceInfo,
@@ -34,6 +36,9 @@ const KNOWN_KINDS = new Set<string>([
   'encoding',
   'isDirectory',
   'alreadyExists',
+  'shellNotFound',
+  'terminalClosed',
+  'tooManyTerminals',
   'invalidSettings',
   'io',
   'internal',
@@ -79,6 +84,7 @@ export const ipc = {
   stat: (path: string) => call<FileVersion | null>('fs_stat', { path }),
   writeText: (path: string, content: string, bom: boolean, expected: FileVersion | null) =>
     call<FileVersion>('fs_write_text', { path, content, bom, expected }),
+  fsCreate: (path: string, directory: boolean) => call<null>('fs_create', { path, directory }),
 
   settingsLoad: () => call<SettingsLoad>('settings_load'),
   settingsSave: (settings: Record<string, unknown>) => call<null>('settings_save', { settings }),
@@ -87,4 +93,14 @@ export const ipc = {
   themesWatch: () => call<boolean>('themes_watch'),
   themesSave: (fileName: string, content: string, createNew: boolean) => call<null>('themes_save', { fileName, content, createNew }),
   themesOpenFolder: () => call<null>('themes_open_folder'),
+
+  terminalSpawn: (cols: number, rows: number, shell: string | null, onOutput: Channel<ArrayBuffer>, onExit: Channel<TerminalExit>) =>
+    call<TerminalInfo>('terminal_spawn', { cols, rows, shell, onOutput, onExit }),
+  terminalWrite: (id: number, data: string) => call<null>('terminal_write', { id, data }),
+  terminalResize: (id: number, cols: number, rows: number) => call<null>('terminal_resize', { id, cols, rows }),
+  terminalAck: (id: number, bytes: number) => call<null>('terminal_ack', { id, bytes }),
+  terminalKill: (id: number) => call<null>('terminal_kill', { id }),
+  terminalKillAll: () => call<null>('terminal_kill_all'),
+
+  clipboardReadText: () => call<string>('clipboard_read_text'),
 };

@@ -12,7 +12,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::error::{blocking, AppError, AppResult};
-use crate::fsutil::write_atomic;
+use crate::fsutil::{is_portable_name, write_atomic};
 
 const MAX_THEME_BYTES: u64 = 256 * 1024;
 const MAX_THEME_FILES: usize = 200;
@@ -48,21 +48,7 @@ fn is_valid_file_name(name: &str) -> bool {
     let Some(stem) = name.strip_suffix(".json") else {
         return false;
     };
-    let count = stem.chars().count();
-    if count == 0 || count > MAX_STEM_CHARS || stem.starts_with('.') || stem.ends_with(['.', ' ']) {
-        return false;
-    }
-    if stem.chars().any(|c| {
-        c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-    }) {
-        return false;
-    }
-    let upper = stem.to_ascii_uppercase();
-    let device = upper.split('.').next().unwrap_or_default();
-    !matches!(device, "CON" | "PRN" | "AUX" | "NUL")
-        && !((device.starts_with("COM") || device.starts_with("LPT"))
-            && device.len() == 4
-            && device.as_bytes()[3].is_ascii_digit())
+    stem.chars().count() <= MAX_STEM_CHARS && !stem.starts_with('.') && is_portable_name(stem)
 }
 
 fn read_entry(path: &Path, file_name: String) -> ThemeFileEntry {

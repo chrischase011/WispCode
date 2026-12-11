@@ -3,7 +3,10 @@ import { defineAsyncComponent } from 'vue';
 import Sash from '@/components/ui/Sash.vue';
 import ExplorerPane from '@/features/explorer/components/ExplorerPane.vue';
 import EditorArea from '@/features/editor/components/EditorArea.vue';
+import MenuBar from './MenuBar.vue';
+import { usePrompt } from '@/stores/prompt';
 import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, useLayout } from '@/stores/layout';
+import { useTerminals } from '@/stores/terminals';
 import ActivityRail from './ActivityRail.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import NoticeStack from './NoticeStack.vue';
@@ -14,12 +17,18 @@ const SettingsPane = defineAsyncComponent(() => import('@/features/settings/comp
 const CommandPalette = defineAsyncComponent(() => import('@/features/command-palette/components/CommandPalette.vue'));
 const ThemeEditor = defineAsyncComponent(() => import('@/features/themes/components/ThemeEditor.vue'));
 const ThemePicker = defineAsyncComponent(() => import('@/features/themes/components/ThemePicker.vue'));
+const PromptInput = defineAsyncComponent(() => import('./PromptInput.vue'));
+const RecentPicker = defineAsyncComponent(() => import('./RecentPicker.vue'));
+const TerminalPanel = defineAsyncComponent(() => import('@/features/terminal/components/TerminalPanel.vue'));
 
 const layout = useLayout();
+const terminals = useTerminals();
+const prompt = usePrompt();
 </script>
 
 <template>
   <div class="workbench">
+    <MenuBar />
     <div class="main">
       <ActivityRail />
       <aside
@@ -40,11 +49,17 @@ const layout = useLayout();
           @resize="layout.setSidebarWidth"
         />
       </aside>
-      <EditorArea class="editor" />
+      <div class="center">
+        <EditorArea class="editor" />
+        <!-- Stays mounted while hidden so shells keep running and keep their scrollback. -->
+        <TerminalPanel v-if="terminals.tabs.length > 0" v-show="layout.panelVisible" />
+      </div>
     </div>
     <StatusBar />
     <CommandPalette v-if="layout.paletteOpen" />
     <ThemePicker v-if="layout.themePickerOpen" />
+    <RecentPicker v-if="layout.recentPickerOpen" />
+    <PromptInput v-if="prompt.current" :key="prompt.current.label" />
     <ConfirmDialog />
     <NoticeStack />
   </div>
@@ -71,7 +86,15 @@ const layout = useLayout();
   border-right: 1px solid var(--line);
 }
 
+.center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .editor {
   flex: 1;
+  min-height: 0;
 }
 </style>

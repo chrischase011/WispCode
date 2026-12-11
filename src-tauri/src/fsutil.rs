@@ -72,3 +72,41 @@ mod tests {
         assert_eq!(fs::read_to_string(&target).unwrap(), "hello");
     }
 }
+
+/// A single file or folder name that every supported OS accepts: no separators,
+/// control or reserved characters, trailing dot or space, or Windows device names.
+pub fn is_portable_name(name: &str) -> bool {
+    let count = name.chars().count();
+    if count == 0 || count > 255 || name == "." || name == ".." || name.ends_with(['.', ' ']) {
+        return false;
+    }
+    if name.chars().any(|c| {
+        c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+    }) {
+        return false;
+    }
+    let upper = name.to_ascii_uppercase();
+    let device = upper.split('.').next().unwrap_or_default();
+    !matches!(device, "CON" | "PRN" | "AUX" | "NUL")
+        && !((device.starts_with("COM") || device.starts_with("LPT"))
+            && device.len() == 4
+            && device.as_bytes()[3].is_ascii_digit())
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::is_portable_name;
+
+    #[test]
+    fn accepts_ordinary_names_and_rejects_unsafe_ones() {
+        for ok in ["main.rs", ".gitignore", "données", "COM10", "console.log"] {
+            assert!(is_portable_name(ok), "rejected {ok:?}");
+        }
+        for bad in [
+            "", ".", "..", "a/b", "a\\b", "x:y", "trail.", "trail ", "CON", "nul.txt", "COM1",
+            "lpt9.md", "a\u{1}b",
+        ] {
+            assert!(!is_portable_name(bad), "accepted {bad:?}");
+        }
+    }
+}

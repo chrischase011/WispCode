@@ -42,6 +42,11 @@ describe('eventToChord', () => {
     expect(eventToChord(key(',', 'Comma', { ctrlKey: true }))).toBe(parseKeybinding('Mod+,', false));
     expect(eventToChord(key('s', 'KeyS', { ctrlKey: true }))).toBe(parseKeybinding('Mod+S', false));
   });
+
+  it('keeps the backquote key when Shift turns it into a tilde', () => {
+    expect(eventToChord(key('`', 'Backquote', { ctrlKey: true }))).toBe(parseKeybinding('Ctrl+`', false));
+    expect(eventToChord(key('~', 'Backquote', { ctrlKey: true, shiftKey: true }))).toBe(parseKeybinding('Ctrl+Shift+`', false));
+  });
 });
 
 describe('formatChord', () => {

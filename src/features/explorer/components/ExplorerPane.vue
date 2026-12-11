@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronsDownUp, RefreshCw } from 'lucide-vue-next';
+import { ChevronsDownUp, FilePlus, FolderPlus, RefreshCw } from 'lucide-vue-next';
 import { commands } from '@/services/commands';
 import { useWorkspace } from '@/stores/workspace';
 import ExplorerTree from './ExplorerTree.vue';
@@ -15,6 +15,12 @@ const workspace = useWorkspace();
         {{ workspace.info?.name ?? 'Explorer' }}
       </h2>
       <div v-if="workspace.info" class="actions">
+        <button type="button" class="icon-btn" title="New file (Ctrl+N)" aria-label="New file" @click="commands.execute('file.new')">
+          <FilePlus :size="14" :stroke-width="1.75" aria-hidden="true" />
+        </button>
+        <button type="button" class="icon-btn" title="New folder" aria-label="New folder" @click="commands.execute('file.newFolder')">
+          <FolderPlus :size="14" :stroke-width="1.75" aria-hidden="true" />
+        </button>
         <button type="button" class="icon-btn" title="Refresh" aria-label="Refresh explorer" @click="commands.execute('explorer.refresh')">
           <RefreshCw :size="14" :stroke-width="1.75" aria-hidden="true" />
         </button>

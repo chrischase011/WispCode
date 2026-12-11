@@ -64,6 +64,18 @@ describe('CommandRegistry', () => {
     expect(reporter).toHaveBeenCalledOnce();
   });
 
+  it('lets only terminal-safe shortcuts through while a terminal has focus', () => {
+    const registry = new CommandRegistry();
+    const palette = vi.fn();
+    const save = vi.fn();
+    registry.register({ id: 'palette', title: 'Palette', category: 'View', keybinding: 'Mod+Shift+P', inTerminal: true, run: palette });
+    registry.register({ id: 'save', title: 'Save', category: 'File', keybinding: 'Mod+S', run: save });
+    const saveKey = keyEvent('Mod+S');
+    expect(registry.handleKeyEvent(saveKey, { inTerminal: true })).toBe(false);
+    expect(saveKey.defaultPrevented).toBe(false);
+    expect(registry.handleKeyEvent(keyEvent('Mod+Shift+P'), { inTerminal: true })).toBe(true);
+  });
+
   it('unregisters', () => {
     const registry = new CommandRegistry();
     const dispose = registry.register({ id: 'a', title: 'A', category: 'T', keybinding: 'Mod+K', run: () => undefined });

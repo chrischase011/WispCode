@@ -1,13 +1,16 @@
+mod clipboard;
 mod error;
 mod filesystem;
 mod fsutil;
 mod settings;
+mod terminal;
 mod themes;
 mod workspace;
 
 use tauri::Manager;
 
 use settings::SettingsPath;
+use terminal::TerminalState;
 use themes::ThemesState;
 use workspace::{SessionStore, WorkspaceState};
 
@@ -21,9 +24,11 @@ pub fn run() {
             app.manage(ThemesState::new(config_dir.join("themes")));
             app.manage(SessionStore::load(data_dir.join("session.json")));
             app.manage(WorkspaceState::default());
+            app.manage(TerminalState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            clipboard::clipboard_read_text,
             workspace::workspace_pick,
             workspace::workspace_restore,
             workspace::workspace_recent,
@@ -34,17 +39,31 @@ pub fn run() {
             filesystem::fs_read_text,
             filesystem::fs_stat,
             filesystem::fs_write_text,
+            filesystem::fs_create,
             settings::settings_load,
             settings::settings_save,
             themes::themes_list,
             themes::themes_watch,
             themes::themes_save,
             themes::themes_open_folder,
+            terminal::terminal_spawn,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_ack,
+            terminal::terminal_kill,
+            terminal::terminal_kill_all,
         ])
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!());
 
-    if let Err(err) = result {
-        eprintln!("WispCode failed to start: {err}");
-        std::process::exit(1);
+    match result {
+        Ok(app) => app.run(|handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                handle.state::<TerminalState>().kill_all();
+            }
+        }),
+        Err(err) => {
+            eprintln!("WispCode failed to start: {err}");
+            std::process::exit(1);
+        }
     }
 }

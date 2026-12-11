@@ -8,6 +8,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::error::{blocking, AppError, AppResult};
+use crate::fsutil::is_portable_name;
 use crate::workspace::{Workspace, WorkspaceState};
 
 pub use text::{FileVersion, TextFile};
@@ -148,9 +149,71 @@ pub async fn fs_write_text(
     .await
 }
 
+/// Creates an empty file or a folder; refuses names that exist or are not portable.
+pub fn create(ws: &Workspace, relative: &str, directory: bool) -> AppResult<()> {
+    let name = relative.rsplit('/').next().unwrap_or_default();
+    if !is_portable_name(name) {
+        return Err(AppError::InvalidPath);
+    }
+    let target = ws.resolve_for_write(relative)?;
+    let result = if directory {
+        fs::create_dir(&target)
+    } else {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+            .map(drop)
+    };
+    result.map_err(|err| match err.kind() {
+        io::ErrorKind::AlreadyExists => AppError::AlreadyExists,
+        _ => err.into(),
+    })
+}
+
+#[tauri::command]
+pub async fn fs_create(
+    path: String,
+    directory: bool,
+    state: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let ws = state.get()?;
+    blocking(move || create(&ws, &path, directory)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn creates_files_and_folders_once() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("src")).unwrap();
+        let ws = Workspace::open(dir.path()).unwrap();
+
+        create(&ws, "src/new.ts", false).unwrap();
+        assert_eq!(fs::read(dir.path().join("src/new.ts")).unwrap(), b"");
+        create(&ws, "lib", true).unwrap();
+        assert!(dir.path().join("lib").is_dir());
+
+        assert!(matches!(
+            create(&ws, "src/new.ts", false),
+            Err(AppError::AlreadyExists)
+        ));
+        assert!(matches!(
+            create(&ws, "lib", true),
+            Err(AppError::AlreadyExists)
+        ));
+        assert!(matches!(
+            create(&ws, "src/CON", false),
+            Err(AppError::InvalidPath)
+        ));
+        assert!(matches!(
+            create(&ws, "../escape.txt", false),
+            Err(AppError::InvalidPath)
+        ));
+        assert!(create(&ws, "missing/x.txt", false).is_err());
+    }
 
     #[test]
     fn lists_folders_first_case_insensitively() {
