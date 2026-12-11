@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleCheck, FileX, TriangleAlert } from 'lucide-vue-next';
+import { CircleCheck, FileX, ShieldAlert, TriangleAlert } from 'lucide-vue-next';
 import { computed } from 'vue';
 import WispStroke from '@/components/ui/WispStroke.vue';
 import { commands } from '@/services/commands';
@@ -32,6 +32,15 @@ function toggleBom(): void {
   <footer class="status" aria-label="Status">
     <div class="group">
       <span v-if="workspace.info" class="item folder" :title="workspace.info.displayPath">{{ workspace.info.name }}</span>
+      <button
+        v-if="workspace.info && !workspace.info.trusted"
+        type="button"
+        class="item button restricted"
+        title="Restricted Mode: language servers and assistants are off. Click to trust this folder."
+        @click="commands.execute('workspace.trust')"
+      >
+        <ShieldAlert :size="13" :stroke-width="1.75" aria-hidden="true" />Restricted
+      </button>
       <button v-if="unsaved > 0" type="button" class="item button unsaved" title="Save all (Ctrl+Alt+S)" @click="commands.execute('file.saveAll')">
         <WispStroke variant="glyph" />
         {{ unsaved }} unsaved
@@ -120,6 +129,10 @@ function toggleBom(): void {
 
 .saved :deep(svg) {
   color: var(--sage);
+}
+
+.restricted :deep(svg) {
+  color: var(--ochre);
 }
 
 .warn :deep(svg) {

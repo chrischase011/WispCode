@@ -79,8 +79,8 @@ export function useWorkbench() {
     return row?.kind === 'directory' ? selected : parentPath(selected);
   }
 
-  async function createEntry(directory: boolean): Promise<void> {
-    const folder = targetFolder();
+  /** Asks for a name and creates a file (then opens it) or folder in `folder`, by default the explorer's selection. */
+  async function createEntry(directory: boolean, folder = targetFolder()): Promise<void> {
     const name = await prompt.ask({
       label: directory ? 'New folder name' : 'New file name',
       placeholder: directory ? 'Folder name' : 'File name, for example index.ts',
@@ -102,6 +102,21 @@ export function useWorkbench() {
     await explorer.refresh();
     await explorer.reveal(path);
     if (!directory) await documents.open(path);
+  }
+
+  async function trustFolder(): Promise<void> {
+    const name = workspace.info?.name ?? 'this folder';
+    const choice = await dialog.ask({
+      title: `Trust the authors of "${name}"?`,
+      message: 'Trusting lets WispCode start language servers and assistants that can read and run code from this folder.',
+      detail: 'Only trust folders whose contents you know. Subfolders are trusted too. You can revoke this in Settings.',
+      buttons: [
+        { id: 'trust', label: 'Trust folder', kind: 'primary' },
+        { id: 'cancel', label: 'Stay restricted' },
+      ],
+      cancelId: 'cancel',
+    });
+    if (choice === 'trust') await workspace.setTrusted(true);
   }
 
   async function showAbout(): Promise<void> {
@@ -208,6 +223,8 @@ export function useWorkbench() {
       commands.register({ id: 'workspace.open', title: 'Open Folder…', category: 'File', keybinding: 'Mod+O', run: openFolder }),
       commands.register({ id: 'file.new', title: 'New File…', category: 'File', keybinding: 'Mod+N', enabled: hasFolder, run: () => createEntry(false) }),
       commands.register({ id: 'file.newFolder', title: 'New Folder…', category: 'File', enabled: hasFolder, run: () => createEntry(true) }),
+      commands.register({ id: 'workspace.trust', title: 'Trust This Folder…', category: 'Workspace', enabled: () => workspace.info?.trusted === false, run: trustFolder }),
+      commands.register({ id: 'workspace.untrust', title: 'Revoke Trust for This Folder', category: 'Workspace', enabled: () => workspace.info?.trusted === true, run: () => workspace.setTrusted(false) }),
       commands.register({ id: 'workspace.close', title: 'Close Folder', category: 'File', enabled: hasFolder, run: closeFolder }),
       commands.register({ id: 'file.save', title: 'Save', category: 'File', keybinding: 'Mod+S', enabled: hasDoc, run: async () => { await documents.save(); } }),
       commands.register({ id: 'file.saveAll', title: 'Save All', category: 'File', keybinding: 'Mod+Alt+S', enabled: () => documents.dirtyDocs.length > 0, run: async () => { await documents.saveAll(); } }),
@@ -224,7 +241,7 @@ export function useWorkbench() {
       commands.register({ id: 'edit.paste', title: 'Paste', category: 'Edit', enabled: () => hasDoc() && !documents.active?.readonly, run: async () => { pasteIntoEditor(await ipc.clipboardReadText()); } }),
       commands.register({ id: 'edit.toggleComment', title: 'Toggle Line Comment', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('editor.action.commentLine'); } }),
       commands.register({ id: 'go.line', title: 'Go to Line…', category: 'Go', enabled: hasDoc, run: () => { runEditorAction('editor.action.gotoLine'); } }),
-      commands.register({ id: 'view.wordWrap', title: 'Toggle Word Wrap', category: 'View', run: () => { settings.update('editor.wordWrap', settings.values['editor.wordWrap'] === 'on' ? 'off' : 'on'); } }),
+      commands.register({ id: 'view.wordWrap', title: 'Toggle Word Wrap', category: 'View', keybinding: 'Alt+Shift+Z', run: () => { settings.update('editor.wordWrap', settings.values['editor.wordWrap'] === 'on' ? 'off' : 'on'); } }),
       commands.register({ id: 'view.minimap', title: 'Toggle Minimap', category: 'View', run: () => { settings.update('editor.minimap', !settings.values['editor.minimap']); } }),
       commands.register({ id: 'workspace.openRecent', title: 'Open Recent Folder…', category: 'File', enabled: () => workspace.recent.length > 0, run: async () => { await workspace.refreshRecent(); layout.recentPickerOpen = true; } }),
       commands.register({ id: 'help.about', title: 'About WispCode', category: 'Help', run: showAbout }),
@@ -257,7 +274,7 @@ export function useWorkbench() {
     return () => { for (const dispose of disposers) dispose(); };
   }
 
-  return { startup, openFolder, openRecent, closeFolder, installWatchers, installWindowHandlers, registerCommands };
+  return { startup, openFolder, openRecent, closeFolder, createEntry, installWatchers, installWindowHandlers, registerCommands };
 }
 
 /** Stops webview shortcuts (reload, print, page find) that would disrupt the app. */

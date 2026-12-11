@@ -78,6 +78,9 @@ export const ipc = {
   workspaceOpenRecent: (path: string) => call<WorkspaceInfo>('workspace_open_recent', { path }),
   workspaceForgetRecent: (path: string) => call<null>('workspace_forget_recent', { path }),
   workspaceClose: () => call<null>('workspace_close'),
+  workspaceSetTrusted: (trusted: boolean) => call<WorkspaceInfo>('workspace_set_trusted', { trusted }),
+  workspaceTrustedList: () => call<string[]>('workspace_trusted_list'),
+  workspaceRemoveTrusted: (path: string) => call<WorkspaceInfo | null>('workspace_remove_trusted', { path }),
 
   listDir: (path: string) => call<DirListing>('fs_list_dir', { path }),
   readText: (path: string) => call<TextFile>('fs_read_text', { path }),
@@ -85,6 +88,7 @@ export const ipc = {
   writeText: (path: string, content: string, bom: boolean, expected: FileVersion | null) =>
     call<FileVersion>('fs_write_text', { path, content, bom, expected }),
   fsCreate: (path: string, directory: boolean) => call<null>('fs_create', { path, directory }),
+  fsReveal: (path: string) => call<null>('fs_reveal', { path }),
 
   settingsLoad: () => call<SettingsLoad>('settings_load'),
   settingsSave: (settings: Record<string, unknown>) => call<null>('settings_save', { settings }),
@@ -103,4 +107,5 @@ export const ipc = {
   terminalKillAll: () => call<null>('terminal_kill_all'),
 
   clipboardReadText: () => call<string>('clipboard_read_text'),
+  clipboardWriteText: (text: string) => call<null>('clipboard_write_text', { text }),
 };

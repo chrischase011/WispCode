@@ -73,6 +73,37 @@ mod tests {
     }
 }
 
+/// Opens the OS file manager at `path`; with `select`, its parent opens with the item
+/// highlighted where the platform supports it. Arguments are passed structurally, not through a shell.
+pub fn show_in_file_manager(path: &Path, select: bool) -> io::Result<()> {
+    let mut command = if cfg!(target_os = "windows") {
+        let mut c = std::process::Command::new("explorer");
+        if select {
+            c.arg("/select,");
+        }
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        if select {
+            c.arg("-R");
+        }
+        c
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    let target = if select && !cfg!(any(target_os = "windows", target_os = "macos")) {
+        path.parent().unwrap_or(path)
+    } else {
+        path
+    };
+    let mut child = command.arg(target).spawn()?;
+    // Reap the launcher; explorer exits non-zero even on success, so the status is ignored.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 /// A single file or folder name that every supported OS accepts: no separators,
 /// control or reserved characters, trailing dot or space, or Windows device names.
 pub fn is_portable_name(name: &str) -> bool {

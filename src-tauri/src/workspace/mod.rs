@@ -1,5 +1,6 @@
 mod scope;
 mod session;
+mod trust;
 
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
@@ -12,6 +13,7 @@ use crate::error::{blocking, AppError, AppResult};
 
 pub use scope::Workspace;
 pub use session::SessionStore;
+pub use trust::TrustStore;
 
 /// The folder currently open in the window, if any.
 #[derive(Default)]
@@ -40,6 +42,8 @@ pub struct WorkspaceInfo {
     name: String,
     /// Shown to the person in the title and status bar. Never sent back as an input.
     display_path: String,
+    /// False means Restricted Mode: no language servers or assistants.
+    trusted: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -49,10 +53,11 @@ pub struct RecentWorkspace {
     path: String,
 }
 
-fn info(ws: &Workspace) -> WorkspaceInfo {
+fn info(ws: &Workspace, trust: &TrustStore) -> WorkspaceInfo {
     WorkspaceInfo {
         name: ws.name().to_owned(),
         display_path: ws.root().to_string_lossy().into_owned(),
+        trusted: trust.is_trusted(ws.root()),
     }
 }
 
@@ -60,9 +65,10 @@ fn activate(
     path: PathBuf,
     state: &WorkspaceState,
     session: &SessionStore,
+    trust: &TrustStore,
 ) -> AppResult<WorkspaceInfo> {
     let ws = Workspace::open(&path)?;
-    let result = info(&ws);
+    let result = info(&ws, trust);
     // A failure to record the recent entry must not stop the folder from opening.
     let _ = session.push(ws.root());
     state.set(Some(Arc::new(ws)))?;
@@ -76,6 +82,7 @@ pub async fn workspace_pick(
     app: AppHandle,
     state: State<'_, WorkspaceState>,
     session: State<'_, SessionStore>,
+    trust: State<'_, TrustStore>,
 ) -> AppResult<Option<WorkspaceInfo>> {
     // The blocking picker must not run on the main thread or an async worker.
     let picked = blocking(move || Ok(app.dialog().file().blocking_pick_folder())).await?;
@@ -83,7 +90,7 @@ pub async fn workspace_pick(
         return Ok(None);
     };
     let path = picked.into_path().map_err(|_| AppError::InvalidPath)?;
-    activate(path, &state, &session).map(Some)
+    activate(path, &state, &session, &trust).map(Some)
 }
 
 /// Reopens the most recent folder at startup, if it still exists.
@@ -91,6 +98,7 @@ pub async fn workspace_pick(
 pub async fn workspace_restore(
     state: State<'_, WorkspaceState>,
     session: State<'_, SessionStore>,
+    trust: State<'_, TrustStore>,
 ) -> AppResult<Option<WorkspaceInfo>> {
     let Some(last) = session.recent().into_iter().next() else {
         return Ok(None);
@@ -98,7 +106,7 @@ pub async fn workspace_restore(
     if !last.is_dir() {
         return Ok(None);
     }
-    activate(last, &state, &session).map(Some)
+    activate(last, &state, &session, &trust).map(Some)
 }
 
 #[tauri::command]
@@ -123,6 +131,7 @@ pub async fn workspace_open_recent(
     path: String,
     state: State<'_, WorkspaceState>,
     session: State<'_, SessionStore>,
+    trust: State<'_, TrustStore>,
 ) -> AppResult<WorkspaceInfo> {
     let path = PathBuf::from(path);
     if !session.contains(&path) {
@@ -132,7 +141,7 @@ pub async fn workspace_open_recent(
         let _ = session.remove(&path);
         return Err(AppError::NotFound);
     }
-    activate(path, &state, &session)
+    activate(path, &state, &session, &trust)
 }
 
 #[tauri::command]
@@ -146,4 +155,40 @@ pub async fn workspace_forget_recent(
 #[tauri::command]
 pub async fn workspace_close(state: State<'_, WorkspaceState>) -> AppResult<()> {
     state.set(None)
+}
+
+/// Trusts or stops trusting the open folder, and returns its updated info.
+#[tauri::command]
+pub async fn workspace_set_trusted(
+    trusted: bool,
+    state: State<'_, WorkspaceState>,
+    trust: State<'_, TrustStore>,
+) -> AppResult<WorkspaceInfo> {
+    let ws = state.get()?;
+    if trusted {
+        trust.trust(ws.root())?;
+    } else {
+        trust.untrust(ws.root())?;
+    }
+    Ok(info(&ws, &trust))
+}
+
+#[tauri::command]
+pub async fn workspace_trusted_list(trust: State<'_, TrustStore>) -> AppResult<Vec<String>> {
+    Ok(trust
+        .list()
+        .into_iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect())
+}
+
+/// Removes a folder from the trusted list; returns the open folder's updated info, if any.
+#[tauri::command]
+pub async fn workspace_remove_trusted(
+    path: String,
+    state: State<'_, WorkspaceState>,
+    trust: State<'_, TrustStore>,
+) -> AppResult<Option<WorkspaceInfo>> {
+    trust.remove(&PathBuf::from(path))?;
+    Ok(state.get().ok().map(|ws| info(&ws, &trust)))
 }

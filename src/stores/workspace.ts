@@ -12,6 +12,9 @@ export const useWorkspace = defineStore('workspace', () => {
   const info = ref<WorkspaceInfo | null>(null);
   const recent = ref<RecentWorkspace[]>([]);
   const busy = ref(false);
+  const trustedFolders = ref<string[]>([]);
+  // Folders whose Restricted Mode banner was dismissed this session.
+  const bannerDismissed = ref(new Set<string>());
 
   async function refreshRecent(): Promise<void> {
     try {
@@ -49,11 +52,50 @@ export const useWorkspace = defineStore('workspace', () => {
     }
   }
 
+  async function setTrusted(trusted: boolean): Promise<void> {
+    info.value = await ipc.workspaceSetTrusted(trusted);
+    await refreshTrusted();
+  }
+
+  async function refreshTrusted(): Promise<void> {
+    try {
+      trustedFolders.value = await ipc.workspaceTrustedList();
+    } catch {
+      trustedFolders.value = [];
+    }
+  }
+
+  async function removeTrusted(path: string): Promise<void> {
+    const updated = await ipc.workspaceRemoveTrusted(path);
+    if (updated && info.value) info.value = updated;
+    await refreshTrusted();
+  }
+
+  function dismissBanner(): void {
+    if (info.value) bannerDismissed.value = new Set([...bannerDismissed.value, info.value.displayPath]);
+  }
+
   async function close(): Promise<void> {
     await ipc.workspaceClose();
     info.value = null;
     await refreshRecent();
   }
 
-  return { info, recent, busy, pick, restore, openRecent, forgetRecent, close, refreshRecent };
+  return {
+    info,
+    recent,
+    busy,
+    trustedFolders,
+    bannerDismissed,
+    pick,
+    restore,
+    openRecent,
+    forgetRecent,
+    close,
+    refreshRecent,
+    setTrusted,
+    refreshTrusted,
+    removeTrusted,
+    dismissBanner,
+  };
 });

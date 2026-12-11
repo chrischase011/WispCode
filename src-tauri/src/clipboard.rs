@@ -22,3 +22,19 @@ pub async fn clipboard_read_text() -> AppResult<String> {
     })
     .await
 }
+
+#[tauri::command]
+pub async fn clipboard_write_text(text: String) -> AppResult<()> {
+    if text.len() > MAX_TEXT_BYTES {
+        return Err(AppError::TooLarge {
+            size: text.len() as u64,
+            limit: MAX_TEXT_BYTES as u64,
+        });
+    }
+    blocking(move || {
+        arboard::Clipboard::new()
+            .and_then(|mut c| c.set_text(text))
+            .map_err(|_| AppError::Internal)
+    })
+    .await
+}

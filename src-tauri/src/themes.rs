@@ -1,7 +1,6 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::Mutex;
 use std::thread;
@@ -12,7 +11,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::error::{blocking, AppError, AppResult};
-use crate::fsutil::{is_portable_name, write_atomic};
+use crate::fsutil::{is_portable_name, show_in_file_manager, write_atomic};
 
 const MAX_THEME_BYTES: u64 = 256 * 1024;
 const MAX_THEME_FILES: usize = 200;
@@ -205,18 +204,7 @@ pub async fn themes_open_folder(state: State<'_, ThemesState>) -> AppResult<()> 
     let dir = state.dir.clone();
     blocking(move || {
         fs::create_dir_all(&dir)?;
-        let program = if cfg!(target_os = "windows") {
-            "explorer"
-        } else if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        let mut child = Command::new(program).arg(&dir).spawn()?;
-        // Reap the launcher; explorer exits non-zero even on success, so the status is ignored.
-        thread::spawn(move || {
-            let _ = child.wait();
-        });
+        show_in_file_manager(&dir, false)?;
         Ok(())
     })
     .await

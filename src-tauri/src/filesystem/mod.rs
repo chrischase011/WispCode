@@ -8,7 +8,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::error::{blocking, AppError, AppResult};
-use crate::fsutil::is_portable_name;
+use crate::fsutil::{is_portable_name, show_in_file_manager};
 use crate::workspace::{Workspace, WorkspaceState};
 
 pub use text::{FileVersion, TextFile};
@@ -179,6 +179,18 @@ pub async fn fs_create(
 ) -> AppResult<()> {
     let ws = state.get()?;
     blocking(move || create(&ws, &path, directory)).await
+}
+
+/// Shows a workspace file or folder in the OS file manager; the root opens itself.
+#[tauri::command]
+pub async fn fs_reveal(path: String, state: State<'_, WorkspaceState>) -> AppResult<()> {
+    let ws = state.get()?;
+    blocking(move || {
+        let target = ws.resolve_existing(&path)?;
+        show_in_file_manager(&target, !path.is_empty())?;
+        Ok(())
+    })
+    .await
 }
 
 #[cfg(test)]

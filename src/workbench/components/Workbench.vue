@@ -4,6 +4,7 @@ import Sash from '@/components/ui/Sash.vue';
 import ExplorerPane from '@/features/explorer/components/ExplorerPane.vue';
 import EditorArea from '@/features/editor/components/EditorArea.vue';
 import MenuBar from './MenuBar.vue';
+import TrustBanner from './TrustBanner.vue';
 import { usePrompt } from '@/stores/prompt';
 import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, useLayout } from '@/stores/layout';
 import { useTerminals } from '@/stores/terminals';
@@ -50,6 +51,7 @@ const prompt = usePrompt();
         />
       </aside>
       <div class="center">
+        <TrustBanner />
         <EditorArea class="editor" />
         <!-- Stays mounted while hidden so shells keep running and keep their scrollback. -->
         <TerminalPanel v-if="terminals.tabs.length > 0" v-show="layout.panelVisible" />

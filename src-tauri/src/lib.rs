@@ -12,7 +12,7 @@ use tauri::Manager;
 use settings::SettingsPath;
 use terminal::TerminalState;
 use themes::ThemesState;
-use workspace::{SessionStore, WorkspaceState};
+use workspace::{SessionStore, TrustStore, WorkspaceState};
 
 pub fn run() {
     let result = tauri::Builder::default()
@@ -23,23 +23,29 @@ pub fn run() {
             app.manage(SettingsPath(config_dir.join("settings.json")));
             app.manage(ThemesState::new(config_dir.join("themes")));
             app.manage(SessionStore::load(data_dir.join("session.json")));
+            app.manage(TrustStore::load(data_dir.join("trust.json")));
             app.manage(WorkspaceState::default());
             app.manage(TerminalState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             clipboard::clipboard_read_text,
+            clipboard::clipboard_write_text,
             workspace::workspace_pick,
             workspace::workspace_restore,
             workspace::workspace_recent,
             workspace::workspace_open_recent,
             workspace::workspace_forget_recent,
             workspace::workspace_close,
+            workspace::workspace_set_trusted,
+            workspace::workspace_trusted_list,
+            workspace::workspace_remove_trusted,
             filesystem::fs_list_dir,
             filesystem::fs_read_text,
             filesystem::fs_stat,
             filesystem::fs_write_text,
             filesystem::fs_create,
+            filesystem::fs_reveal,
             settings::settings_load,
             settings::settings_save,
             themes::themes_list,

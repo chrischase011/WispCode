@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { ChevronRight, File, Folder, FolderOpen, Link2, LoaderCircle, TriangleAlert } from 'lucide-vue-next';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import ContextMenu, { type MenuItem } from '@/components/ui/ContextMenu.vue';
+import { commands } from '@/services/commands';
+import { ipc } from '@/services/ipc';
+import { isMac } from '@/services/keybindings';
 import { useDocuments } from '@/stores/documents';
 import { useExplorer } from '@/stores/explorer';
+import { useNotices } from '@/stores/notices';
+import { useWorkspace } from '@/stores/workspace';
+import { useWorkbench } from '@/workbench/useWorkbench';
 import { parentPath, type EntryRow, type TreeRow } from '../tree';
 
 const ROW_HEIGHT = 22;
@@ -11,6 +18,61 @@ const INDENT = 12;
 
 const explorer = useExplorer();
 const documents = useDocuments();
+const workspace = useWorkspace();
+const notices = useNotices();
+const { createEntry } = useWorkbench();
+
+// `path` is '' for the empty area below the rows, which means the workspace root.
+const menu = ref<{ path: string; kind: 'file' | 'directory'; x: number; y: number } | null>(null);
+const revealLabel = isMac ? 'Reveal in Finder' : navigator.userAgent.includes('Windows') ? 'Reveal in File Explorer' : 'Open Containing Folder';
+
+const menuItems = computed<MenuItem[]>(() => [
+  { id: 'newFile', label: 'New File…' },
+  { id: 'newFolder', label: 'New Folder…' },
+  { id: 'reveal', label: revealLabel, separated: true },
+  { id: 'copyPath', label: 'Copy Path' },
+  { id: 'copyRelative', label: 'Copy Relative Path', disabled: menu.value?.path === '' },
+  { id: 'refresh', label: 'Refresh', separated: true },
+  { id: 'collapse', label: 'Collapse Folders' },
+]);
+
+function openMenu(path: string, kind: 'file' | 'directory', x: number, y: number): void {
+  if (path) select(path);
+  menu.value = { path, kind, x, y };
+}
+
+function onRowMenu(event: MouseEvent, row: EntryRow): void {
+  openMenu(row.path, row.kind, event.clientX, event.clientY);
+}
+
+function onAreaMenu(event: MouseEvent): void {
+  // Rows stop the event, so this is the empty area.
+  openMenu('', 'directory', event.clientX, event.clientY);
+}
+
+function absolutePath(relative: string): string {
+  const root = workspace.info?.displayPath ?? '';
+  if (!relative) return root;
+  const sep = root.includes('\\') ? '\\' : '/';
+  return `${root}${root.endsWith(sep) ? '' : sep}${relative.split('/').join(sep)}`;
+}
+
+async function onMenuSelect(id: string): Promise<void> {
+  const target = menu.value;
+  if (!target) return;
+  const folder = target.kind === 'directory' ? target.path : parentPath(target.path);
+  try {
+    if (id === 'newFile') await createEntry(false, folder);
+    else if (id === 'newFolder') await createEntry(true, folder);
+    else if (id === 'reveal') await ipc.fsReveal(target.path);
+    else if (id === 'copyPath') await ipc.clipboardWriteText(absolutePath(target.path));
+    else if (id === 'copyRelative') await ipc.clipboardWriteText(target.path);
+    else if (id === 'refresh') await commands.execute('explorer.refresh');
+    else if (id === 'collapse') await commands.execute('explorer.collapseAll');
+  } catch (error) {
+    notices.error('That action could not be completed.', { detail: error instanceof Error ? error.message : String(error) });
+  }
+}
 
 const viewport = ref<HTMLElement | null>(null);
 const scrollTop = ref(0);
@@ -127,6 +189,13 @@ function onKeyDown(event: KeyboardEvent): void {
     case ' ':
       if (row) void activate(row, { keepFocus: true });
       break;
+    case 'ContextMenu':
+    case 'F10': {
+      if (event.key === 'F10' && !event.shiftKey) return;
+      const rect = viewport.value?.querySelector(`#${activeId.value ?? ''}`)?.getBoundingClientRect() ?? viewport.value?.getBoundingClientRect();
+      if (rect) openMenu(row?.path ?? '', row?.kind ?? 'directory', rect.left + 24, rect.bottom);
+      break;
+    }
     default:
       return;
   }
@@ -169,6 +238,7 @@ onBeforeUnmount(() => {
     tabindex="0"
     :aria-activedescendant="activeId"
     @scroll.passive="onScroll"
+    @contextmenu.prevent="onAreaMenu"
     @keydown="onKeyDown"
     @focus="onFocus"
   >
@@ -186,6 +256,7 @@ onBeforeUnmount(() => {
           :style="{ transform: `translateY(${index * ROW_HEIGHT}px)`, paddingLeft: `${8 + row.depth * INDENT}px` }"
           :title="row.symlink ? `${row.path} (link)` : row.path"
           @click="activate(row, { keepFocus: row.kind === 'directory' })"
+          @contextmenu.prevent.stop="onRowMenu($event, row)"
         >
           <span class="guides" aria-hidden="true">
             <span v-for="d in row.depth" :key="d" class="guide" :style="{ left: `${14 + (d - 1) * INDENT}px` }"></span>
@@ -225,6 +296,15 @@ onBeforeUnmount(() => {
       </template>
     </div>
   </div>
+  <ContextMenu
+    v-if="menu"
+    :items="menuItems"
+    :x="menu.x"
+    :y="menu.y"
+    :label="menu.path ? `Actions for ${menu.path}` : 'Explorer actions'"
+    @select="onMenuSelect"
+    @close="menu = null"
+  />
 </template>
 
 <style scoped lang="scss">

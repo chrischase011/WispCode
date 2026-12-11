@@ -33,6 +33,8 @@ export interface TextFile {
 export interface WorkspaceInfo {
   name: string;
   displayPath: string;
+  /** False means Restricted Mode: no language servers or assistants. */
+  trusted: boolean;
 }
 
 export interface RecentWorkspace {
