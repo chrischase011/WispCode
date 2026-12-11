@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, Columns2, Pin, X } from 'lucide-vue-next';
+import { BookOpen, ChevronDown, Columns2, FileCode, Pin, X } from 'lucide-vue-next';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ContextMenu, { type MenuItem } from '@/components/ui/ContextMenu.vue';
 import WispStroke from '@/components/ui/WispStroke.vue';
@@ -22,6 +22,8 @@ const dropIndex = ref<number | null>(null);
 const menu = ref<{ path: string; x: number; y: number } | null>(null);
 const listMenu = ref<{ x: number; y: number } | null>(null);
 const overflowing = ref(false);
+const thumb = ref({ width: 0, left: 0 });
+const drag = ref<{ x: number; scroll: number } | null>(null);
 let observer: ResizeObserver | null = null;
 
 const TAB_TYPE = 'application/x-wisp-tab';
@@ -215,6 +217,33 @@ function onDrop(event: DragEvent, index: number): void {
 function measure(): void {
   const el = strip.value;
   overflowing.value = el !== null && el.scrollWidth > el.clientWidth + 1;
+  if (!el || !overflowing.value) return;
+  const width = Math.max(24, (el.clientWidth / el.scrollWidth) * el.clientWidth);
+  const range = el.scrollWidth - el.clientWidth;
+  thumb.value = { width, left: (el.scrollLeft / range) * (el.clientWidth - width) };
+}
+
+function scrollPerPixel(el: HTMLElement): number {
+  return (el.scrollWidth - el.clientWidth) / Math.max(1, el.clientWidth - thumb.value.width);
+}
+
+function onThumbDown(event: PointerEvent): void {
+  if (event.button !== 0 || !strip.value) return;
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  drag.value = { x: event.clientX, scroll: strip.value.scrollLeft };
+}
+
+function onThumbMove(event: PointerEvent): void {
+  if (!drag.value || !strip.value) return;
+  strip.value.scrollLeft = drag.value.scroll + (event.clientX - drag.value.x) * scrollPerPixel(strip.value);
+}
+
+function onTrackDown(event: PointerEvent): void {
+  const el = strip.value;
+  if (event.button !== 0 || !el || event.target !== event.currentTarget) return;
+  const x = event.clientX - (event.currentTarget as HTMLElement).getBoundingClientRect().left;
+  const direction = x < thumb.value.left ? -1 : 1;
+  el.scrollBy({ left: direction * el.clientWidth * 0.8 });
 }
 
 watch(() => tabs.value.length, () => { void nextTick(measure); });
@@ -241,6 +270,11 @@ onBeforeUnmount(() => {
   observer?.disconnect();
 });
 
+const activeDoc = computed(() => (group.value?.active ? documents.find(group.value.active) : undefined));
+const isMarkdown = computed(() => activeDoc.value?.kind === 'text' && activeDoc.value.languageId === 'markdown');
+const previewing = computed(() => (group.value?.active ? documents.isPreview(group.value.active, props.groupId) : false));
+const previewChord = computed(() => commands.get('markdown.togglePreview')?.chord ?? '');
+
 function splitHint(): string {
   const c = commands.get('editor.split')?.chord;
   return c ? `Split right (${formatChord(c).join('+')})` : 'Split right';
@@ -248,81 +282,105 @@ function splitHint(): string {
 </script>
 
 <template>
-  <div class="bar" :class="{ 'is-focused': isFocused }">
-    <div
-      ref="strip"
-      class="strip"
-      role="tablist"
-      aria-label="Open files"
-      @wheel.passive="onWheel"
-      @dragover="onDragOver($event, tabs.length)"
-      @drop.prevent="onDrop($event, tabs.length)"
-      @dragleave="dropIndex = null"
-    >
+  <div class="bar" :class="{ 'is-focused': isFocused }" @pointerenter="measure">
+    <div class="strip-wrap">
       <div
-        v-for="(view, index) in tabs"
-        :id="tabId(index)"
-        :key="view.doc.path"
-        class="tab"
-        :class="{
-          'is-active': isActive(view.doc.path),
-          'is-pinned': view.tab.pinned,
-          'is-last-pinned': index === lastPinned,
-          'is-dirty': view.doc.dirty,
-          'is-deleted': view.doc.disk === 'deleted',
-          'is-dragging': dragging === view.doc.path,
-          'is-drop-target': dropIndex === index && dragging !== view.doc.path,
-        }"
-        role="tab"
-        draggable="true"
-        :aria-selected="isActive(view.doc.path)"
-        :aria-controls="`editor-panel-${groupId}`"
-        :aria-label="label(view)"
-        :tabindex="isActive(view.doc.path) ? 0 : -1"
-        :title="view.doc.path"
-        @click="activate(view.doc.path)"
-        @auxclick="onAuxClick($event, view.doc)"
-        @contextmenu.prevent="openMenu(view.doc.path, $event.clientX, $event.clientY)"
-        @mousedown.middle.prevent
-        @keydown="onKeyDown($event, index)"
-        @dragstart="onDragStart($event, view.doc)"
-        @dragend="dragging = null; dropIndex = null"
-        @dragover.stop="onDragOver($event, index)"
-        @drop.prevent.stop="onDrop($event, index)"
+        ref="strip"
+        class="strip"
+        role="tablist"
+        aria-label="Open files"
+        @scroll.passive="measure"
+        @wheel.passive="onWheel"
+        @dragover="onDragOver($event, tabs.length)"
+        @drop.prevent="onDrop($event, tabs.length)"
+        @dragleave="dropIndex = null"
       >
-        <WispStroke v-if="isActive(view.doc.path) && isFocused" class="marker" />
-        <span class="name">{{ view.doc.name }}</span>
-        <span v-if="hints.get(view.doc.path)" class="hint">{{ hints.get(view.doc.path) }}</span>
-        <span class="end">
-          <Transition name="drift">
-            <WispStroke v-if="view.doc.dirty" variant="glyph" class="dirty" />
-          </Transition>
-          <button
-            v-if="view.tab.pinned"
-            type="button"
-            class="close pin"
-            tabindex="-1"
-            :aria-label="`Unpin ${view.doc.name}`"
-            title="Unpin"
-            @click.stop="documents.pin(view.doc.path, false, groupId)"
-          >
-            <Pin :size="13" :stroke-width="1.75" aria-hidden="true" />
-          </button>
-          <button
-            v-else
-            type="button"
-            class="close"
-            tabindex="-1"
-            :aria-label="`Close ${view.doc.name}`"
-            title="Close"
-            @click.stop="documents.close(view.doc.path, groupId)"
-          >
-            <X :size="14" :stroke-width="1.75" aria-hidden="true" />
-          </button>
-        </span>
+        <div
+          v-for="(view, index) in tabs"
+          :id="tabId(index)"
+          :key="view.doc.path"
+          class="tab"
+          :class="{
+            'is-active': isActive(view.doc.path),
+            'is-pinned': view.tab.pinned,
+            'is-last-pinned': index === lastPinned,
+            'is-dirty': view.doc.dirty,
+            'is-deleted': view.doc.disk === 'deleted',
+            'is-dragging': dragging === view.doc.path,
+            'is-drop-target': dropIndex === index && dragging !== view.doc.path,
+          }"
+          role="tab"
+          draggable="true"
+          :aria-selected="isActive(view.doc.path)"
+          :aria-controls="`editor-panel-${groupId}`"
+          :aria-label="label(view)"
+          :tabindex="isActive(view.doc.path) ? 0 : -1"
+          :title="view.doc.path"
+          @click="activate(view.doc.path)"
+          @auxclick="onAuxClick($event, view.doc)"
+          @contextmenu.prevent="openMenu(view.doc.path, $event.clientX, $event.clientY)"
+          @mousedown.middle.prevent
+          @keydown="onKeyDown($event, index)"
+          @dragstart="onDragStart($event, view.doc)"
+          @dragend="dragging = null; dropIndex = null"
+          @dragover.stop="onDragOver($event, index)"
+          @drop.prevent.stop="onDrop($event, index)"
+        >
+          <WispStroke v-if="isActive(view.doc.path) && isFocused" class="marker" />
+          <span class="name">{{ view.doc.name }}</span>
+          <span v-if="hints.get(view.doc.path)" class="hint">{{ hints.get(view.doc.path) }}</span>
+          <span class="end">
+            <Transition name="drift">
+              <WispStroke v-if="view.doc.dirty" variant="glyph" class="dirty" />
+            </Transition>
+            <button
+              v-if="view.tab.pinned"
+              type="button"
+              class="close pin"
+              tabindex="-1"
+              :aria-label="`Unpin ${view.doc.name}`"
+              title="Unpin"
+              @click.stop="documents.pin(view.doc.path, false, groupId)"
+            >
+              <Pin :size="13" :stroke-width="1.75" aria-hidden="true" />
+            </button>
+            <button
+              v-else
+              type="button"
+              class="close"
+              tabindex="-1"
+              :aria-label="`Close ${view.doc.name}`"
+              title="Close"
+              @click.stop="documents.close(view.doc.path, groupId)"
+            >
+              <X :size="14" :stroke-width="1.75" aria-hidden="true" />
+            </button>
+          </span>
+        </div>
+      </div>
+      <div v-if="overflowing" class="track" aria-hidden="true" @pointerdown="onTrackDown">
+        <div
+          class="thumb"
+          :class="{ 'is-dragging': drag !== null }"
+          :style="{ width: `${thumb.width}px`, transform: `translateX(${thumb.left}px)` }"
+          @pointerdown="onThumbDown"
+          @pointermove="onThumbMove"
+          @pointerup="drag = null"
+          @pointercancel="drag = null"
+        />
       </div>
     </div>
     <div class="actions">
+      <button
+        v-if="isMarkdown"
+        type="button"
+        class="view-toggle"
+        :aria-pressed="previewing"
+        :title="`${previewing ? 'Show the Markdown source' : 'Show the rendered Markdown'} (${previewChord})`"
+        @click="group?.active && documents.togglePreview(group.active, groupId)"
+      >
+        <component :is="previewing ? FileCode : BookOpen" :size="14" :stroke-width="1.75" aria-hidden="true" />{{ previewing ? 'Source' : 'Preview' }}
+      </button>
       <button
         v-if="overflowing"
         type="button"
@@ -380,6 +438,13 @@ function splitHint(): string {
   border-bottom: 1px solid var(--line);
 }
 
+.strip-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
 .strip {
   display: flex;
   flex: 1;
@@ -393,11 +458,62 @@ function splitHint(): string {
   }
 }
 
+/* Drawn over the tabs rather than native, so overflow never changes the tab height. */
+.track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5px;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity var(--duration) var(--ease-out);
+}
+
+.bar:hover .track,
+.track:has(.is-dragging) {
+  opacity: 1;
+}
+
+.thumb {
+  height: 100%;
+  background: var(--ground-active);
+  border-radius: 3px;
+
+  &:hover,
+  &.is-dragging {
+    background: var(--line-strong);
+  }
+}
+
 .actions {
   display: flex;
   align-items: center;
   gap: 2px;
   padding: 0 var(--space-1);
+}
+
+.view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 var(--space-2);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+
+  &:hover {
+    color: var(--ink);
+    background: var(--ground-hover);
+  }
+
+  &[aria-pressed='true'] {
+    color: var(--ink);
+    border-color: var(--line-strong);
+  }
 }
 
 .tab {

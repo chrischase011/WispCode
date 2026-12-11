@@ -16,7 +16,8 @@ import { useSearch } from '@/stores/search';
 import { useDialog } from '@/stores/dialog';
 import { usePrompt } from '@/stores/prompt';
 import { nameProblem } from '@/features/explorer/names';
-import { parentPath } from '@/features/explorer/tree';
+import { baseName, parentPath } from '@/features/explorer/tree';
+import { isMac } from '@/services/keybindings';
 import { loadSession, saveSession } from './session';
 import { focusActiveEditor, pasteIntoEditor, runEditorAction } from '@/features/editor/activeEditor';
 import { MAX_GROUPS } from '@/features/editor/groups';
@@ -132,6 +133,86 @@ export function useWorkbench() {
     await explorer.refresh();
     await explorer.reveal(path);
     if (!directory) await documents.open(path);
+  }
+
+  const trashName = isMac ? 'Trash' : navigator.userAgent.includes('Windows') ? 'Recycle Bin' : 'Trash';
+
+  function joinPath(folder: string, name: string): string {
+    return folder ? `${folder}/${name}` : name;
+  }
+
+  function isAt(path: string, root: string): boolean {
+    return path === root || path.startsWith(`${root}/`);
+  }
+
+  /** Renames or moves an entry and carries its open editors along. */
+  async function moveEntry(source: string, destination: string): Promise<void> {
+    if (source === destination) return;
+    try {
+      await ipc.fsMove(source, destination);
+    } catch (error) {
+      if (error instanceof IpcError && error.kind === 'alreadyExists') {
+        notices.error(`"${baseName(destination)}" already exists in ${parentPath(destination) || 'the workspace root'}.`);
+        return;
+      }
+      throw error;
+    }
+    await documents.renamePaths(source, destination);
+    if (explorer.copied && isAt(explorer.copied.path, source)) explorer.copied = null;
+    const folder = parentPath(destination);
+    if (folder) await explorer.expand(folder);
+    await explorer.refresh();
+    await explorer.reveal(destination);
+    git.refresh();
+  }
+
+  async function renameEntry(path: string): Promise<void> {
+    const name = baseName(path);
+    const dot = name.lastIndexOf('.');
+    const next = await prompt.ask({
+      label: `Rename ${name}`,
+      placeholder: 'New name',
+      value: name,
+      selection: [0, dot > 0 ? dot : name.length],
+      validate: (value) => (value.trim() === name ? null : nameProblem(value)),
+    });
+    if (!next || next === name) return;
+    await moveEntry(path, joinPath(parentPath(path), next));
+  }
+
+  /** Moves an entry into `folder`, keeping its name. */
+  async function moveInto(source: string, folder: string): Promise<void> {
+    if (parentPath(source) === folder) return;
+    if (isAt(folder, source)) {
+      notices.error('A folder cannot be moved into itself.');
+      return;
+    }
+    await moveEntry(source, joinPath(folder, baseName(source)));
+  }
+
+  /** Moves an entry to the Recycle Bin or Trash after confirming. */
+  async function deleteEntry(path: string, kind: 'file' | 'directory'): Promise<void> {
+    const name = baseName(path);
+    const unsaved = documents.dirtyDocs.filter((d) => isAt(d.path, path)).length;
+    const restore = kind === 'directory' ? `The folder and everything in it can be restored from the ${trashName}.` : `You can restore it from the ${trashName}.`;
+    const choice = await dialog.ask({
+      title: `Move "${name}" to the ${trashName}?`,
+      message: restore,
+      ...(unsaved > 0
+        ? { detail: `${unsaved === 1 ? 'An open file has' : `${unsaved} open files have`} unsaved changes. They stay open so you can save them again.` }
+        : {}),
+      buttons: [
+        { id: 'delete', label: `Move to ${trashName}`, kind: 'danger' },
+        { id: 'cancel', label: 'Cancel' },
+      ],
+      cancelId: 'cancel',
+    });
+    if (choice !== 'delete') return;
+    if (!(await ipc.fsTrash(path))) return;
+    documents.forgetDeleted(path);
+    if (explorer.copied && isAt(explorer.copied.path, path)) explorer.copied = null;
+    await explorer.refresh();
+    git.refresh();
   }
 
   async function trustFolder(): Promise<void> {
@@ -316,6 +397,7 @@ export function useWorkbench() {
       commands.register({ id: 'editor.pin', title: 'Pin Editor', category: 'View', enabled: () => documents.activePath !== null && !documents.isPinned(documents.activePath), run: () => { if (documents.activePath) documents.pin(documents.activePath, true); } }),
       commands.register({ id: 'editor.unpin', title: 'Unpin Editor', category: 'View', enabled: () => documents.activePath !== null && documents.isPinned(documents.activePath), run: () => { if (documents.activePath) documents.pin(documents.activePath, false); } }),
       ...[1, 2, 3].map((n) => commands.register({ id: `editor.focusGroup${n}`, title: `Focus Editor Group ${n}`, category: 'View', keybinding: `Mod+${n}`, enabled: () => documents.groups.length >= n, run: () => { const g = documents.groups[n - 1]; if (g) { documents.focusGroup(g.id); focusEditorSoon(); } } })),
+      commands.register({ id: 'markdown.togglePreview', title: 'Toggle Markdown Preview', category: 'View', keybinding: 'Mod+Shift+V', enabled: () => documents.active?.kind === 'text' && documents.active.languageId === 'markdown', run: () => { if (documents.activePath) documents.togglePreview(documents.activePath); } }),
       commands.register({ id: 'editor.language', title: 'Change Language Mode…', category: 'View', enabled: hasDoc, run: () => { layout.languagePickerOpen = true; } }),
       commands.register({ id: 'git.refresh', title: 'Refresh Git Status', category: 'Git', enabled: hasFolder, run: () => git.refreshNow() }),
       commands.register({ id: 'terminal.toggle', title: 'Toggle Terminal', category: 'Terminal', keybinding: 'Ctrl+`', inTerminal: true, enabled: isDesktop, run: () => terminals.toggle() }),
@@ -341,7 +423,7 @@ export function useWorkbench() {
     return () => { for (const dispose of disposers) dispose(); };
   }
 
-  return { startup, openFolder, openRecent, closeFolder, createEntry, installWatchers, installWindowHandlers, registerCommands };
+  return { startup, openFolder, openRecent, closeFolder, createEntry, renameEntry, moveInto, deleteEntry, trashName, installWatchers, installWindowHandlers, registerCommands };
 }
 
 /** Stops webview shortcuts (reload, print, page find) that would disrupt the app. */

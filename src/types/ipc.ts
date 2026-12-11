@@ -67,6 +67,7 @@ export type IpcErrorKind =
   | 'invalidPattern'
   | 'invalidUrl'
   | 'openFailed'
+  | 'trashFailed'
   | 'copyIntoItself'
   | 'tooManyEntries'
   | 'io'

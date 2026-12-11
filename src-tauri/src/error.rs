@@ -34,7 +34,9 @@ pub enum AppError {
     InvalidUrl,
     #[error("The link could not be opened in your browser.")]
     OpenFailed,
-    #[error("A folder cannot be pasted inside itself.")]
+    #[error("The item could not be moved to the Recycle Bin.")]
+    TrashFailed,
+    #[error("A folder cannot be moved or copied into itself.")]
     CopyIntoItself,
     #[error("That folder has more than {limit} items, which is too many to copy here.")]
     TooManyEntries { limit: usize },
@@ -72,6 +74,7 @@ impl AppError {
             Self::AlreadyExists => "alreadyExists",
             Self::InvalidUrl => "invalidUrl",
             Self::OpenFailed => "openFailed",
+            Self::TrashFailed => "trashFailed",
             Self::CopyIntoItself => "copyIntoItself",
             Self::TooManyEntries { .. } => "tooManyEntries",
             Self::ShellNotFound => "shellNotFound",

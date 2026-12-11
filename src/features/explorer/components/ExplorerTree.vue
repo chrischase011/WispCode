@@ -23,7 +23,7 @@ const documents = useDocuments();
 const git = useGit();
 const workspace = useWorkspace();
 const notices = useNotices();
-const { createEntry } = useWorkbench();
+const { createEntry, renameEntry, moveInto, deleteEntry, trashName } = useWorkbench();
 const terminals = useTerminals();
 
 // `path` is '' for the empty area below the rows, which means the workspace root.
@@ -33,8 +33,11 @@ const revealLabel = isMac ? 'Reveal in Finder' : navigator.userAgent.includes('W
 const menuItems = computed<MenuItem[]>(() => [
   { id: 'newFile', label: 'New File…' },
   { id: 'newFolder', label: 'New Folder…' },
-  { id: 'copy', label: 'Copy', chord: 'Mod+C', separated: true, disabled: menu.value?.path === '' },
+  { id: 'cut', label: 'Cut', chord: 'Mod+X', separated: true, disabled: menu.value?.path === '' },
+  { id: 'copy', label: 'Copy', chord: 'Mod+C', disabled: menu.value?.path === '' },
   { id: 'paste', label: 'Paste', chord: 'Mod+V', disabled: explorer.copied === null },
+  { id: 'rename', label: 'Rename…', chord: 'F2', separated: true, disabled: menu.value?.path === '' },
+  { id: 'delete', label: `Move to ${trashName}`, chord: isMac ? 'Mod+Backspace' : 'Delete', disabled: menu.value?.path === '' },
   { id: 'reveal', label: revealLabel, separated: true },
   { id: 'terminal', label: 'Open in Terminal', disabled: !isDesktop() },
   { id: 'copyPath', label: 'Copy Path' },
@@ -64,14 +67,24 @@ function absolutePath(relative: string): string {
   return `${root}${root.endsWith(sep) ? '' : sep}${relative.split('/').join(sep)}`;
 }
 
-function copyEntry(path: string, kind: 'file' | 'directory'): void {
-  if (path) explorer.copied = { path, kind };
+function copyEntry(path: string, kind: 'file' | 'directory', cut = false): void {
+  if (path) explorer.copied = { path, kind, cut };
+}
+
+function isCut(path: string): boolean {
+  const marked = explorer.copied;
+  return marked?.cut === true && (path === marked.path || path.startsWith(`${marked.path}/`));
 }
 
 async function paste(folder: string): Promise<void> {
   const source = explorer.copied;
   if (!source) return;
   // Pasting a folder onto itself makes a sibling copy.
+  if (source.cut) {
+    explorer.copied = null;
+    await moveInto(source.path, folder);
+    return;
+  }
   const into = source.kind === 'directory' && folder === source.path ? parentPath(source.path) : folder;
   let created: string;
   try {
@@ -96,7 +109,10 @@ async function onMenuSelect(id: string): Promise<void> {
   try {
     if (id === 'newFile') await createEntry(false, folder);
     else if (id === 'newFolder') await createEntry(true, folder);
+    else if (id === 'cut') copyEntry(target.path, target.kind, true);
     else if (id === 'copy') copyEntry(target.path, target.kind);
+    else if (id === 'rename') await renameEntry(target.path);
+    else if (id === 'delete') await deleteEntry(target.path, target.kind);
     else if (id === 'paste') await paste(folder);
     else if (id === 'reveal') await ipc.fsReveal(target.path);
     else if (id === 'terminal') await terminals.create(undefined, folder || null);
@@ -107,6 +123,48 @@ async function onMenuSelect(id: string): Promise<void> {
   } catch (error) {
     notices.error('That action could not be completed.', { detail: error instanceof Error ? error.message : String(error) });
   }
+}
+
+const ENTRY_MIME = 'application/x-wisp-entry';
+const dragging = ref<string | null>(null);
+const dropFolder = ref<string | null>(null);
+
+function onDragStart(event: DragEvent, row: EntryRow): void {
+  if (!event.dataTransfer) return;
+  dragging.value = row.path;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData(ENTRY_MIME, row.path);
+}
+
+function onDragOver(event: DragEvent, row: EntryRow | null): void {
+  const source = dragging.value;
+  if (!source || !event.dataTransfer?.types.includes(ENTRY_MIME)) return;
+  const folder = row ? (row.kind === 'directory' ? row.path : parentPath(row.path)) : '';
+  const valid = folder !== parentPath(source) && folder !== source && !folder.startsWith(`${source}/`);
+  dropFolder.value = valid ? folder : null;
+  if (!valid) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+}
+
+function onDrop(event: DragEvent): void {
+  const source = dragging.value;
+  const folder = dropFolder.value;
+  onDragEnd();
+  if (source === null || folder === null) return;
+  event.preventDefault();
+  moveInto(source, folder).catch((error: unknown) => {
+    notices.error('That item could not be moved.', { detail: error instanceof Error ? error.message : String(error) });
+  });
+}
+
+function onDragEnd(): void {
+  dragging.value = null;
+  dropFolder.value = null;
+}
+
+function isDropTarget(row: EntryRow): boolean {
+  return dropFolder.value !== null && row.kind === 'directory' && row.path === dropFolder.value;
 }
 
 const viewport = ref<HTMLElement | null>(null);
@@ -184,16 +242,22 @@ function onKeyDown(event: KeyboardEvent): void {
   const row = entryAt(index);
   const page = Math.max(1, Math.floor(viewportHeight.value / ROW_HEIGHT) - 1);
   const mod = isMac ? event.metaKey : event.ctrlKey;
-  if (mod && !event.shiftKey && !event.altKey && (event.key === 'c' || event.key === 'v')) {
+  const report = (error: unknown): void => {
+    notices.error('That action could not be completed.', { detail: error instanceof Error ? error.message : String(error) });
+  };
+  if (row && !event.altKey && !event.shiftKey && ((!mod && event.key === 'F2') || (!mod && !isMac && event.key === 'Delete') || (mod && isMac && event.key === 'Backspace'))) {
     event.preventDefault();
-    if (event.key === 'c') {
-      if (row) copyEntry(row.path, row.kind);
+    (event.key === 'F2' ? renameEntry(row.path) : deleteEntry(row.path, row.kind)).catch(report);
+    return;
+  }
+  if (mod && !event.shiftKey && !event.altKey && (event.key === 'c' || event.key === 'x' || event.key === 'v')) {
+    event.preventDefault();
+    if (event.key !== 'v') {
+      if (row) copyEntry(row.path, row.kind, event.key === 'x');
       return;
     }
     const folder = row ? (row.kind === 'directory' ? row.path : parentPath(row.path)) : '';
-    paste(folder).catch((error: unknown) => {
-      notices.error('That item could not be pasted.', { detail: error instanceof Error ? error.message : String(error) });
-    });
+    paste(folder).catch(report);
     return;
   }
   switch (event.key) {
@@ -285,9 +349,13 @@ onBeforeUnmount(() => {
     aria-label="Files"
     tabindex="0"
     :aria-activedescendant="activeId"
+    :class="{ 'is-drop-root': dropFolder === '' }"
     @scroll.passive="onScroll"
     @contextmenu.prevent="onAreaMenu"
     @keydown="onKeyDown"
+    @dragover="onDragOver($event, null)"
+    @drop="onDrop"
+    @dragleave.self="dropFolder = null"
     @focus="onFocus"
   >
     <div class="spacer" :style="{ height: `${totalHeight}px` }">
@@ -296,7 +364,8 @@ onBeforeUnmount(() => {
           v-if="row.type === 'entry'"
           :id="rowId(index)"
           class="row"
-          :class="{ 'is-active': row.path === explorer.activePath, 'is-open': isOpenInEditor(row) }"
+          :class="{ 'is-active': row.path === explorer.activePath, 'is-open': isOpenInEditor(row), 'is-cut': isCut(row.path), 'is-drop': isDropTarget(row) }"
+          draggable="true"
           role="treeitem"
           :aria-level="row.depth + 1"
           :aria-expanded="row.kind === 'directory' ? row.expanded : undefined"
@@ -305,6 +374,10 @@ onBeforeUnmount(() => {
           :title="row.symlink ? `${row.path} (link)` : row.path"
           @click="activate(row, { keepFocus: row.kind === 'directory' })"
           @contextmenu.prevent.stop="onRowMenu($event, row)"
+          @dragstart="onDragStart($event, row)"
+          @dragover.stop="onDragOver($event, row)"
+          @drop.stop="onDrop"
+          @dragend="onDragEnd"
         >
           <span class="guides" aria-hidden="true">
             <span v-for="d in row.depth" :key="d" class="guide" :style="{ left: `${14 + (d - 1) * INDENT}px` }"></span>
@@ -327,11 +400,15 @@ onBeforeUnmount(() => {
           />
           <span class="name" :class="git.changeFor(row.path) && `tone-${git.changeFor(row.path)?.tone}`">{{ row.name }}</span>
           <Link2 v-if="row.symlink" class="link-icon" :size="12" :stroke-width="1.75" aria-label="link" />
-          <span v-if="row.kind === 'file' && git.changeFor(row.path)" class="change" :class="`tone-${git.changeFor(row.path)?.tone}`" :title="git.changeFor(row.path)?.label">
+          <span
+            v-if="git.changeFor(row.path)"
+            class="change"
+            :class="[`tone-${git.changeFor(row.path)?.tone}`, { 'is-folder': row.kind === 'directory' }]"
+            :title="row.kind === 'directory' ? `Contains changes: ${git.changeFor(row.path)?.label}` : git.changeFor(row.path)?.label"
+          >
             <span aria-hidden="true">{{ git.changeFor(row.path)?.letter }}</span>
-            <span class="visually-hidden">{{ git.changeFor(row.path)?.label }}</span>
+            <span class="visually-hidden">{{ row.kind === 'directory' ? 'contains changes' : git.changeFor(row.path)?.label }}</span>
           </span>
-          <span v-else-if="git.changeFor(row.path)" class="visually-hidden">contains changes</span>
         </div>
         <div
           v-else
@@ -461,6 +538,21 @@ onBeforeUnmount(() => {
   font-family: var(--font-code);
   font-size: var(--text-sm);
   font-weight: 600;
+}
+
+.change.is-folder {
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.row.is-cut .name,
+.row.is-cut .kind-icon {
+  opacity: 0.55;
+}
+
+.row.is-drop,
+.viewport.is-drop-root {
+  box-shadow: inset 0 0 0 2px var(--ember);
 }
 
 .tone-sage {

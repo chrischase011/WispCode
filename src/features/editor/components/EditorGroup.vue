@@ -8,6 +8,8 @@ import TabStrip from './TabStrip.vue';
 
 // Monaco loads only when the first file is opened.
 const EditorHost = defineAsyncComponent(() => import('./EditorHost.vue'));
+const MarkdownPreview = defineAsyncComponent(() => import('@/features/markdown/components/MarkdownPreview.vue'));
+const PdfView = defineAsyncComponent(() => import('@/features/pdf/components/PdfView.vue'));
 
 const props = defineProps<{ groupId: number; index: number; count: number }>();
 const documents = useDocuments();
@@ -15,7 +17,10 @@ const layout = useLayout();
 
 const group = computed(() => documents.group(props.groupId));
 const activePath = computed(() => group.value?.active ?? null);
-const activeName = computed(() => (activePath.value ? documents.find(activePath.value)?.name : undefined));
+const activeDoc = computed(() => (activePath.value ? documents.find(activePath.value) : undefined));
+const activeName = computed(() => activeDoc.value?.name);
+const isPdf = computed(() => activeDoc.value?.kind === 'pdf');
+const isPreview = computed(() => activePath.value !== null && !isPdf.value && documents.isPreview(activePath.value, props.groupId));
 const label = computed(() => (props.count > 1 ? `Editor group ${props.index + 1}` : 'Editor'));
 </script>
 
@@ -30,7 +35,10 @@ const label = computed(() => (props.count > 1 ? `Editor group ${props.index + 1}
     <Breadcrumbs v-if="layout.breadcrumbs && activePath && !layout.focusMode" :path="activePath" />
     <DiskBanner :path="activePath" />
     <div :id="`editor-panel-${groupId}`" class="panel" role="tabpanel" :aria-label="activeName ?? label">
-      <EditorHost :group-id="groupId" />
+      <!-- Monaco stays mounted under the other views so its state survives switching back. -->
+      <EditorHost v-show="!isPdf && !isPreview" :group-id="groupId" />
+      <PdfView v-if="isPdf && activePath" :path="activePath" />
+      <MarkdownPreview v-else-if="isPreview && activePath" :path="activePath" />
     </div>
   </section>
 </template>

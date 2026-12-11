@@ -6,6 +6,12 @@ export interface PromptRequest {
   placeholder: string;
   /** Text shown under the input, such as where the item will be created. */
   hint?: string;
+  /** Hides the typed text, for passwords. */
+  secret?: boolean;
+  /** Text the field starts with. */
+  value?: string;
+  /** Characters of `value` selected at first, as [start, end). Defaults to all. */
+  selection?: [number, number];
   /** Returns a message when the value cannot be used. */
   validate?: (value: string) => string | null;
 }

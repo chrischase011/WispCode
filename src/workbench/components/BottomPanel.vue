@@ -86,7 +86,7 @@ watch(
         >
           {{ view.label }}
           <span v-if="view.id === 'output' && output.unseenErrors > 0 && layout.panelView !== 'output'" class="count">
-            <CircleAlert :size="12" :stroke-width="1.75" aria-hidden="true" />{{ output.unseenErrors }}<span class="visually-hidden"> new errors</span>
+            <CircleAlert :size="12" :stroke-width="1.75" aria-hidden="true" />{{ output.unseenErrors }} {{ output.unseenErrors === 1 ? 'error' : 'errors' }}
           </span>
           <WispStroke v-if="layout.panelView === view.id" class="marker" />
         </button>
@@ -158,7 +158,7 @@ watch(
   display: flex;
   align-items: stretch;
   gap: var(--space-3);
-  height: 32px;
+  height: var(--panel-bar-height);
   flex: none;
   padding: 0 var(--space-1) 0 var(--space-2);
 }

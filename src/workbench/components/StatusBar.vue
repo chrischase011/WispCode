@@ -15,7 +15,7 @@ const status = useEditorStatus();
 const settings = useSettings();
 const git = useGit();
 
-const doc = computed(() => documents.active);
+const doc = computed(() => (documents.active?.kind === 'text' ? documents.active : null));
 const unsaved = computed(() => documents.dirtyDocs.length);
 const changes = computed(() => git.repository?.files.length ?? 0);
 const indentation = computed(() =>

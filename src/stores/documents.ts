@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, nextTick, ref, shallowRef } from 'vue';
 import type * as Monaco from 'monaco-editor/editor/editor.api';
 import { ipc, IpcError } from '@/services/ipc';
 import { loadMonaco } from '@/features/editor/loader';
@@ -15,10 +15,18 @@ export const LARGE_FILE_BYTES = 2 * 1024 * 1024;
 
 export type DiskState = 'synced' | 'changed' | 'deleted';
 
+/** How a document is shown: text in Monaco, or a read-only PDF view. */
+export type DocumentKind = 'text' | 'pdf';
+
+export function documentKind(path: string): DocumentKind {
+  return /\.pdf$/i.test(path) ? 'pdf' : 'text';
+}
+
 export interface OpenDocument {
   /** Workspace-relative path; the document's identity. */
   path: string;
   name: string;
+  kind: DocumentKind;
   languageId: string;
   dirty: boolean;
   readonly: boolean;
@@ -58,6 +66,8 @@ export const useDocuments = defineStore('documents', () => {
   const groups = ref<EditorGroup[]>([{ id: 1, tabs: [], active: null, size: 1 }]);
   const activeGroupId = ref(1);
   const reveal = shallowRef<RevealRequest | null>(null);
+  /** Markdown documents shown rendered, per group, as `${groupId}:${path}`. */
+  const previews = ref(new Set<string>());
   let nextGroupId = 2;
   // Monaco models and editor state stay outside Vue reactivity.
   const backing = new Map<string, Backing>();
@@ -122,6 +132,15 @@ export const useDocuments = defineStore('documents', () => {
       else if (target && target.active === null) target.active = path;
       return true;
     }
+    if (documentKind(path) === 'pdf') {
+      // PDFs have no text model; PdfView reads the bytes itself.
+      attach(
+        { path, name: baseName(path), kind: 'pdf', languageId: 'pdf', dirty: false, readonly: true, bom: false, eol: 'lf', disk: 'synced', saving: false, large: false },
+        groupId,
+        focus,
+      );
+      return true;
+    }
     const inFlight = opening.get(path);
     if (inFlight) return inFlight;
 
@@ -152,6 +171,7 @@ export const useDocuments = defineStore('documents', () => {
           {
             path,
             name: baseName(path),
+            kind: 'text',
             languageId: m.getLanguageId(),
             dirty: false,
             readonly: file.readonly,
@@ -185,6 +205,23 @@ export const useDocuments = defineStore('documents', () => {
     if (!(await open(path))) return false;
     reveal.value = { path, group: activeGroupId.value, line, column, ...(endColumn === undefined ? {} : { endColumn }) };
     return true;
+  }
+
+  function previewKey(path: string, groupId: number): string {
+    return `${groupId}:${path}`;
+  }
+
+  function isPreview(path: string, groupId: number = activeGroupId.value): boolean {
+    return previews.value.has(previewKey(path, groupId));
+  }
+
+  /** Switches a Markdown document between its text and its rendered view in one group. */
+  function togglePreview(path: string, groupId: number = activeGroupId.value): void {
+    const key = previewKey(path, groupId);
+    const next = new Set(previews.value);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    previews.value = next;
   }
 
   function setLanguage(path: string, languageId: string): void {
@@ -373,10 +410,13 @@ export const useDocuments = defineStore('documents', () => {
   }
 
   function detach(paths: readonly string[], target: EditorGroup): void {
+    const shown = new Set(previews.value);
     for (const path of paths) {
       backing.get(path)?.viewStates.delete(target.id);
       removeTab(target, path);
+      shown.delete(previewKey(path, target.id));
     }
+    if (shown.size !== previews.value.size) previews.value = shown;
     for (const path of paths) dispose(path);
     dropIfEmpty(target);
   }
@@ -455,6 +495,80 @@ export const useDocuments = defineStore('documents', () => {
     return closeTabs(right, groupId);
   }
 
+
+  function isAt(docPath: string, path: string): boolean {
+    return docPath === path || docPath.startsWith(`${path}/`);
+  }
+
+  /**
+   * Follows a rename or move of `from` (a file or folder) to `to`. Each open document
+   * moves to a new model at its new path with the same text, unsaved state and view
+   * state. Undo history does not carry over.
+   */
+  async function renamePaths(from: string, to: string): Promise<void> {
+    const moving = docs.value.filter((d) => isAt(d.path, from));
+    if (moving.length === 0) return;
+    const retired: Monaco.editor.ITextModel[] = [];
+    const retab = (doc: OpenDocument, next: string): void => {
+      for (const g of groups.value) {
+        for (const tab of g.tabs) if (tab.path === doc.path) tab.path = next;
+        if (g.active === doc.path) g.active = next;
+        if (previews.value.has(previewKey(doc.path, g.id))) {
+          const shown = new Set(previews.value);
+          shown.delete(previewKey(doc.path, g.id));
+          shown.add(previewKey(next, g.id));
+          previews.value = shown;
+        }
+      }
+      doc.path = next;
+      doc.name = baseName(next);
+    };
+    for (const doc of moving) {
+      const next = to + doc.path.slice(from.length);
+      if (find(next)) continue;
+      const b = backing.get(doc.path);
+      if (!b) {
+        retab(doc, next);
+        continue;
+      }
+      const { monaco } = await loadMonaco();
+      const uri = monaco.Uri.from({ scheme: 'file', path: `/${next}` });
+      monaco.editor.getModel(uri)?.dispose();
+      const m = monaco.editor.createModel(b.model.getValue(), undefined, uri);
+      m.setEOL(b.model.getEOL() === '\r\n' ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
+      applyModelOptions(m);
+      b.listener.dispose();
+      retired.push(b.model);
+      backing.delete(doc.path);
+      backing.set(next, {
+        model: m,
+        version: b.version,
+        // An unsaved document stays unsaved at its new path.
+        savedAltId: doc.dirty ? -1 : m.getAlternativeVersionId(),
+        savedBom: b.savedBom,
+        viewStates: b.viewStates,
+        listener: m.onDidChangeContent(() => {
+          refreshDirty(next);
+        }),
+      });
+      retab(doc, next);
+      doc.languageId = m.getLanguageId();
+    }
+    // Editors switch to the new models before the old ones go.
+    await nextTick();
+    for (const m of retired) m.dispose();
+  }
+
+  /**
+   * Follows a delete of `path` (a file or folder): clean documents close, and
+   * documents with unsaved changes stay open, marked deleted, so they can be saved again.
+   */
+  function forgetDeleted(path: string): void {
+    const gone = docs.value.filter((d) => isAt(d.path, path));
+    for (const doc of gone) if (doc.dirty) doc.disk = 'deleted';
+    const clean = gone.filter((d) => !d.dirty).map((d) => d.path);
+    for (const g of [...groups.value]) detach(clean.filter((p) => hasTab(g, p)), g);
+  }
 
   /**
    * Compares open files with the disk, e.g. when the window regains focus. Clean
@@ -604,6 +718,11 @@ export const useDocuments = defineStore('documents', () => {
 
   return {
     docs,
+    previews,
+    isPreview,
+    togglePreview,
+    renamePaths,
+    forgetDeleted,
     groups,
     activeGroupId,
     activeGroup,

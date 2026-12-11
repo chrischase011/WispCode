@@ -2,3 +2,4 @@ allowBuilds:
   '@parcel/watcher': false
 minimumReleaseAgeExclude:
   - '@types/node@24.19.5'
+  - jsdom@31.2.0

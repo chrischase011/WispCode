@@ -20,6 +20,7 @@
         "minWidth": 720,
         "minHeight": 440,
         "center": true,
+        "dragDropEnabled": false,
         "decorations": false,
         "backgroundColor": "#1a1917"
       }
@@ -32,7 +33,7 @@
         "img-src": "'self' data: blob:",
         "font-src": "'self' data:",
         "worker-src": "'self' blob:",
-        "connect-src": "ipc: http://ipc.localhost",
+        "connect-src": "'self' ipc: http://ipc.localhost",
         "object-src": "'none'",
         "base-uri": "'none'",
         "form-action": "'none'",
@@ -45,7 +46,7 @@
         "img-src": "'self' data: blob:",
         "font-src": "'self' data:",
         "worker-src": "'self' blob:",
-        "connect-src": "ipc: http://ipc.localhost ws://localhost:1420",
+        "connect-src": "'self' ipc: http://ipc.localhost ws://localhost:1420",
         "object-src": "'none'",
         "base-uri": "'none'",
         "form-action": "'none'",

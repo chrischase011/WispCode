@@ -11,6 +11,7 @@ function doc(path: string, dirty = false): OpenDocument {
   return {
     path,
     name: path,
+    kind: 'text',
     languageId: 'plaintext',
     dirty,
     readonly: false,
@@ -163,5 +164,19 @@ describe('editor groups', () => {
     expect(documents.split()).not.toBeNull();
     expect(documents.split()).not.toBeNull();
     expect(documents.split()).toBeNull();
+  });
+});
+
+describe('deleted files', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('closes clean documents under a deleted folder and keeps unsaved ones marked deleted', () => {
+    const documents = setup(['src/a.ts', 'src/b.ts', 'srcx.ts', 'other.ts'], { dirty: ['src/b.ts'] });
+    documents.forgetDeleted('src');
+    expect(open(documents)).toEqual(['src/b.ts', 'srcx.ts', 'other.ts']);
+    expect(documents.find('src/b.ts')?.disk).toBe('deleted');
+    expect(documents.find('src/a.ts')).toBeUndefined();
   });
 });

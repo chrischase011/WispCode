@@ -510,7 +510,7 @@ onBeforeUnmount(() => {
 }
 
 mark {
-  border-radius: 2px;
+  border-radius: 0;
   background: var(--selection);
   color: var(--ink);
 }

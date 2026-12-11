@@ -62,6 +62,20 @@ impl Workspace {
         }
     }
 
+    /// Resolves an existing entry without following a final symlink, so a rename or
+    /// delete acts on the link itself. The root is refused.
+    pub fn resolve_entry(&self, relative: &str) -> AppResult<PathBuf> {
+        let rel = parse_relative(relative)?;
+        let name = rel.file_name().ok_or(AppError::InvalidPath)?.to_owned();
+        let joined = self.root.join(&rel);
+        let parent = joined.parent().ok_or(AppError::InvalidPath)?;
+        let real_parent = dunce::canonicalize(parent)?;
+        self.ensure_inside(&real_parent)?;
+        let path = real_parent.join(name);
+        std::fs::symlink_metadata(&path)?;
+        Ok(path)
+    }
+
     fn ensure_inside(&self, path: &Path) -> AppResult<()> {
         // `starts_with` compares whole components, so `/work-other` is not inside `/work`.
         if path.starts_with(&self.root) {

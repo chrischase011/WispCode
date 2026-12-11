@@ -19,7 +19,7 @@ function finish(result: string | null): void {
 function submit(): void {
   touched.value = true;
   if (!value.value.trim() || request.value?.validate?.(value.value)) return;
-  finish(value.value.trim());
+  finish(request.value?.secret ? value.value : value.value.trim());
 }
 
 function onKeyDown(event: KeyboardEvent): void {
@@ -31,7 +31,14 @@ function onKeyDown(event: KeyboardEvent): void {
 }
 
 onMounted(() => {
-  void nextTick(() => input.value?.focus());
+  value.value = request.value?.value ?? '';
+  void nextTick(() => {
+    const field = input.value;
+    if (!field) return;
+    field.focus();
+    const [start, end] = request.value?.selection ?? [0, value.value.length];
+    field.setSelectionRange(start, end);
+  });
 });
 </script>
 
@@ -42,7 +49,7 @@ onMounted(() => {
         ref="input"
         v-model="value"
         class="field-input"
-        type="text"
+        :type="request.secret ? 'password' : 'text'"
         spellcheck="false"
         autocomplete="off"
         :aria-label="request.label"

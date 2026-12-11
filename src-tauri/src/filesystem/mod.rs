@@ -1,4 +1,5 @@
 mod copy;
+mod ops;
 mod text;
 
 use std::cmp::Ordering;
@@ -13,6 +14,9 @@ use crate::fsutil::{is_portable_name, show_in_file_manager};
 use crate::workspace::{Workspace, WorkspaceState};
 
 pub use text::{FileVersion, TextFile};
+
+/// Binary reads (PDFs, images) stop here; larger files are refused rather than streamed.
+const MAX_BINARY_BYTES: u64 = 100 * 1024 * 1024;
 
 /// Directory listings stop here so a huge folder cannot flood the IPC channel.
 const MAX_DIR_ENTRIES: usize = 10_000;
@@ -112,6 +116,33 @@ pub async fn fs_read_text(path: String, state: State<'_, WorkspaceState>) -> App
     blocking(move || text::read_text(&ws.resolve_existing(&path)?)).await
 }
 
+/// Reads a workspace file as raw bytes, up to `MAX_BINARY_BYTES`.
+pub fn read_bytes(ws: &Workspace, relative: &str) -> AppResult<Vec<u8>> {
+    let path = ws.resolve_existing(relative)?;
+    let meta = fs::metadata(&path)?;
+    if meta.is_dir() {
+        return Err(AppError::IsDirectory);
+    }
+    if meta.len() > MAX_BINARY_BYTES {
+        return Err(AppError::TooLarge {
+            size: meta.len(),
+            limit: MAX_BINARY_BYTES,
+        });
+    }
+    Ok(fs::read(&path)?)
+}
+
+/// Returns a file's bytes as an ArrayBuffer, without JSON encoding.
+#[tauri::command]
+pub async fn fs_read_bytes(
+    path: String,
+    state: State<'_, WorkspaceState>,
+) -> AppResult<tauri::ipc::Response> {
+    let ws = state.get()?;
+    let bytes = blocking(move || read_bytes(&ws, &path)).await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Returns the current version of a file, or `None` if it no longer exists.
 #[tauri::command]
 pub async fn fs_stat(
@@ -182,6 +213,37 @@ pub async fn fs_create(
     blocking(move || create(&ws, &path, directory)).await
 }
 
+/// Renames or moves a workspace file or folder; never replaces an existing one.
+#[tauri::command]
+pub async fn fs_move(
+    source: String,
+    destination: String,
+    state: State<'_, WorkspaceState>,
+) -> AppResult<()> {
+    let ws = state.get()?;
+    blocking(move || ops::move_entry(&ws, &source, &destination)).await
+}
+
+/// Moves a workspace file or folder to the Recycle Bin or Trash. Returns false
+/// when the person declined a permanent delete.
+#[tauri::command]
+pub async fn fs_trash(
+    path: String,
+    window: tauri::WebviewWindow,
+    state: State<'_, WorkspaceState>,
+) -> AppResult<bool> {
+    let ws = state.get()?;
+    // Parents the permanent-delete warning to this window.
+    #[cfg(windows)]
+    let owner = window.hwnd().ok().map(|h| h.0 as isize);
+    #[cfg(not(windows))]
+    let owner = {
+        let _ = &window;
+        None
+    };
+    blocking(move || ops::trash_entry(&ws, &path, owner)).await
+}
+
 /// Copies a workspace file or folder into `folder`; returns the new relative path.
 #[tauri::command]
 pub async fn fs_copy(
@@ -237,6 +299,17 @@ mod tests {
             Err(AppError::InvalidPath)
         ));
         assert!(create(&ws, "missing/x.txt", false).is_err());
+    }
+
+    #[test]
+    fn reads_bytes_inside_the_workspace_only() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.pdf"), [0u8, 1, 2, 255]).unwrap();
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        let ws = Workspace::open(dir.path()).unwrap();
+        assert_eq!(read_bytes(&ws, "a.pdf").unwrap(), vec![0, 1, 2, 255]);
+        assert!(matches!(read_bytes(&ws, "sub"), Err(AppError::IsDirectory)));
+        assert!(read_bytes(&ws, "../a.pdf").is_err());
     }
 
     #[test]

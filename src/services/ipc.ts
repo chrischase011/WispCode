@@ -51,6 +51,7 @@ const KNOWN_KINDS = new Set<string>([
   'invalidPattern',
   'invalidUrl',
   'openFailed',
+  'trashFailed',
   'copyIntoItself',
   'tooManyEntries',
   'io',
@@ -97,12 +98,15 @@ export const ipc = {
 
   listDir: (path: string) => call<DirListing>('fs_list_dir', { path }),
   readText: (path: string) => call<TextFile>('fs_read_text', { path }),
+  readBytes: (path: string) => call<ArrayBuffer>('fs_read_bytes', { path }),
   stat: (path: string) => call<FileVersion | null>('fs_stat', { path }),
   writeText: (path: string, content: string, bom: boolean, expected: FileVersion | null) =>
     call<FileVersion>('fs_write_text', { path, content, bom, expected }),
   fsCreate: (path: string, directory: boolean) => call<null>('fs_create', { path, directory }),
   fsReveal: (path: string) => call<null>('fs_reveal', { path }),
   fsCopy: (source: string, folder: string) => call<string>('fs_copy', { source, folder }),
+  fsMove: (source: string, destination: string) => call<null>('fs_move', { source, destination }),
+  fsTrash: (path: string) => call<boolean>('fs_trash', { path }),
 
   settingsLoad: () => call<SettingsLoad>('settings_load'),
   settingsSave: (settings: Record<string, unknown>) => call<null>('settings_save', { settings }),
