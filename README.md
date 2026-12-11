@@ -96,4 +96,4 @@ The webview never receives broad file system access. All file operations go thro
 
 ## License
 
-MIT
+MIT. See [LICENSE.md](LICENSE.md).

@@ -3,11 +3,13 @@ import { ChevronRight, File, Folder, FolderOpen, Link2, LoaderCircle, TriangleAl
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ContextMenu, { type MenuItem } from '@/components/ui/ContextMenu.vue';
 import { commands } from '@/services/commands';
-import { ipc } from '@/services/ipc';
+import { IpcError, ipc, isDesktop } from '@/services/ipc';
 import { isMac } from '@/services/keybindings';
 import { useDocuments } from '@/stores/documents';
 import { useExplorer } from '@/stores/explorer';
+import { useGit } from '@/stores/git';
 import { useNotices } from '@/stores/notices';
+import { useTerminals } from '@/stores/terminals';
 import { useWorkspace } from '@/stores/workspace';
 import { useWorkbench } from '@/workbench/useWorkbench';
 import { parentPath, type EntryRow, type TreeRow } from '../tree';
@@ -18,9 +20,11 @@ const INDENT = 12;
 
 const explorer = useExplorer();
 const documents = useDocuments();
+const git = useGit();
 const workspace = useWorkspace();
 const notices = useNotices();
 const { createEntry } = useWorkbench();
+const terminals = useTerminals();
 
 // `path` is '' for the empty area below the rows, which means the workspace root.
 const menu = ref<{ path: string; kind: 'file' | 'directory'; x: number; y: number } | null>(null);
@@ -29,7 +33,10 @@ const revealLabel = isMac ? 'Reveal in Finder' : navigator.userAgent.includes('W
 const menuItems = computed<MenuItem[]>(() => [
   { id: 'newFile', label: 'New File…' },
   { id: 'newFolder', label: 'New Folder…' },
+  { id: 'copy', label: 'Copy', chord: 'Mod+C', separated: true, disabled: menu.value?.path === '' },
+  { id: 'paste', label: 'Paste', chord: 'Mod+V', disabled: explorer.copied === null },
   { id: 'reveal', label: revealLabel, separated: true },
+  { id: 'terminal', label: 'Open in Terminal', disabled: !isDesktop() },
   { id: 'copyPath', label: 'Copy Path' },
   { id: 'copyRelative', label: 'Copy Relative Path', disabled: menu.value?.path === '' },
   { id: 'refresh', label: 'Refresh', separated: true },
@@ -57,6 +64,31 @@ function absolutePath(relative: string): string {
   return `${root}${root.endsWith(sep) ? '' : sep}${relative.split('/').join(sep)}`;
 }
 
+function copyEntry(path: string, kind: 'file' | 'directory'): void {
+  if (path) explorer.copied = { path, kind };
+}
+
+async function paste(folder: string): Promise<void> {
+  const source = explorer.copied;
+  if (!source) return;
+  // Pasting a folder onto itself makes a sibling copy.
+  const into = source.kind === 'directory' && folder === source.path ? parentPath(source.path) : folder;
+  let created: string;
+  try {
+    created = await ipc.fsCopy(source.path, into);
+  } catch (error) {
+    if (error instanceof IpcError && error.kind === 'notFound') {
+      explorer.copied = null;
+      notices.error('The copied item no longer exists.');
+      return;
+    }
+    throw error;
+  }
+  if (into) await explorer.expand(into);
+  await explorer.refresh();
+  await explorer.reveal(created);
+}
+
 async function onMenuSelect(id: string): Promise<void> {
   const target = menu.value;
   if (!target) return;
@@ -64,7 +96,10 @@ async function onMenuSelect(id: string): Promise<void> {
   try {
     if (id === 'newFile') await createEntry(false, folder);
     else if (id === 'newFolder') await createEntry(true, folder);
+    else if (id === 'copy') copyEntry(target.path, target.kind);
+    else if (id === 'paste') await paste(folder);
     else if (id === 'reveal') await ipc.fsReveal(target.path);
+    else if (id === 'terminal') await terminals.create(undefined, folder || null);
     else if (id === 'copyPath') await ipc.clipboardWriteText(absolutePath(target.path));
     else if (id === 'copyRelative') await ipc.clipboardWriteText(target.path);
     else if (id === 'refresh') await commands.execute('explorer.refresh');
@@ -148,6 +183,19 @@ function onKeyDown(event: KeyboardEvent): void {
   const index = activeIndex.value;
   const row = entryAt(index);
   const page = Math.max(1, Math.floor(viewportHeight.value / ROW_HEIGHT) - 1);
+  const mod = isMac ? event.metaKey : event.ctrlKey;
+  if (mod && !event.shiftKey && !event.altKey && (event.key === 'c' || event.key === 'v')) {
+    event.preventDefault();
+    if (event.key === 'c') {
+      if (row) copyEntry(row.path, row.kind);
+      return;
+    }
+    const folder = row ? (row.kind === 'directory' ? row.path : parentPath(row.path)) : '';
+    paste(folder).catch((error: unknown) => {
+      notices.error('That item could not be pasted.', { detail: error instanceof Error ? error.message : String(error) });
+    });
+    return;
+  }
   switch (event.key) {
     case 'ArrowDown':
       moveTo(index < 0 ? 0 : index + 1);
@@ -277,8 +325,13 @@ onBeforeUnmount(() => {
             :stroke-width="1.5"
             aria-hidden="true"
           />
-          <span class="name">{{ row.name }}</span>
+          <span class="name" :class="git.changeFor(row.path) && `tone-${git.changeFor(row.path)?.tone}`">{{ row.name }}</span>
           <Link2 v-if="row.symlink" class="link-icon" :size="12" :stroke-width="1.75" aria-label="link" />
+          <span v-if="row.kind === 'file' && git.changeFor(row.path)" class="change" :class="`tone-${git.changeFor(row.path)?.tone}`" :title="git.changeFor(row.path)?.label">
+            <span aria-hidden="true">{{ git.changeFor(row.path)?.letter }}</span>
+            <span class="visually-hidden">{{ git.changeFor(row.path)?.label }}</span>
+          </span>
+          <span v-else-if="git.changeFor(row.path)" class="visually-hidden">contains changes</span>
         </div>
         <div
           v-else
@@ -399,6 +452,27 @@ onBeforeUnmount(() => {
 .name {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.change {
+  flex: none;
+  margin-left: auto;
+  padding-right: var(--space-2);
+  font-family: var(--font-code);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.tone-sage {
+  color: var(--sage);
+}
+
+.tone-ochre {
+  color: var(--ochre);
+}
+
+.tone-rose {
+  color: var(--rose);
 }
 
 .link-icon {

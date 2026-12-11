@@ -1,13 +1,27 @@
 import { Channel } from '@tauri-apps/api/core';
 import { FitAddon } from '@xterm/addon-fit';
+import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal, type ITerminalOptions } from '@xterm/xterm';
 import { ipc } from '@/services/ipc';
+import { isMac } from '@/services/keybindings';
+import { cachedResolver, pathLinkProvider, type LinkTarget } from './links';
 import type { TerminalExit } from '@/types/ipc';
 
 export type SessionStatus = 'starting' | 'running' | 'exited' | 'failed';
 
 export interface SessionEvents {
   onStatus: (status: SessionStatus, detail: { shell?: string; code?: number | null; error?: unknown }) => void;
+  /** A link was Ctrl+clicked (Cmd+click on macOS). */
+  onLink: (target: LinkTarget) => void;
+}
+
+const MODIFIER = isMac ? 'Cmd' : 'Ctrl';
+const FILE_MANAGER = isMac ? 'Finder' : navigator.userAgent.includes('Windows') ? 'File Explorer' : 'the file manager';
+
+function hintFor(target: LinkTarget): string {
+  if (target.kind === 'url') return `Follow link (${MODIFIER} + click)`;
+  if (target.resolved.kind === 'external') return `Show in ${FILE_MANAGER} (${MODIFIER} + click)`;
+  return target.resolved.directory ? `Show in Files (${MODIFIER} + click)` : `Open in editor (${MODIFIER} + click)`;
 }
 
 const RESIZE_DELAY_MS = 60;
@@ -30,11 +44,24 @@ export class TerminalSession {
 
   constructor(
     options: ITerminalOptions,
-    private readonly launch: { profile: string | null; customShell: string | null },
+    private readonly launch: { profile: string | null; customShell: string | null; cwd: string | null },
     private readonly events: SessionEvents,
   ) {
-    this.term = new Terminal({ allowProposedApi: false, ...options });
+    const follow = (event: MouseEvent, target: LinkTarget): void => {
+      if (isMac ? event.metaKey : event.ctrlKey) this.events.onLink(target);
+    };
+    const followUrl = (event: MouseEvent, url: string): void => { follow(event, { kind: 'url', url }); };
+    const urlHint = { hover: () => { this.setHint({ kind: 'url', url: '' }); }, leave: () => { this.setHint(null); } };
+    this.term = new Terminal({
+      allowProposedApi: false,
+      ...options,
+      // OSC 8 hyperlinks; only http(s) reach the handler.
+      linkHandler: { activate: followUrl, ...urlHint, allowNonHttpProtocols: false },
+    });
     this.term.loadAddon(this.fit);
+    this.term.loadAddon(new WebLinksAddon(followUrl, urlHint));
+    const resolve = cachedResolver((paths) => ipc.terminalResolvePaths(launch.cwd, paths));
+    this.term.registerLinkProvider(pathLinkProvider(this.term, resolve, follow, (target) => { this.setHint(target); }));
     this.term.attachCustomKeyEventHandler((event) => this.handleKey(event));
     this.term.onData((data) => { this.send(data); });
     this.term.onResize(({ cols, rows }) => { this.scheduleResize(cols, rows); });
@@ -102,6 +129,13 @@ export class TerminalSession {
     if (this.id !== null) void ipc.terminalKill(this.id).catch(() => undefined);
     this.id = null;
     this.term.dispose();
+  }
+
+  private setHint(target: LinkTarget | null): void {
+    const element = this.term.element;
+    if (!element) return;
+    if (target) element.title = hintFor(target);
+    else element.removeAttribute('title');
   }
 
   // A method call, so narrowing from before an await does not hide a dispose that happened during it.

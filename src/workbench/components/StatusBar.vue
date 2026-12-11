@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { CircleCheck, FileX, ShieldAlert, TriangleAlert } from 'lucide-vue-next';
+import { CircleAlert, CircleCheck, FileX, GitBranch, ShieldAlert, TriangleAlert } from 'lucide-vue-next';
 import { computed } from 'vue';
 import WispStroke from '@/components/ui/WispStroke.vue';
 import { commands } from '@/services/commands';
 import { useDocuments } from '@/stores/documents';
 import { useEditorStatus } from '@/stores/editorStatus';
+import { useGit } from '@/stores/git';
 import { useSettings } from '@/stores/settings';
 import { useWorkspace } from '@/stores/workspace';
 
@@ -12,12 +13,18 @@ const workspace = useWorkspace();
 const documents = useDocuments();
 const status = useEditorStatus();
 const settings = useSettings();
+const git = useGit();
 
 const doc = computed(() => documents.active);
 const unsaved = computed(() => documents.dirtyDocs.length);
+const changes = computed(() => git.repository?.files.length ?? 0);
 const indentation = computed(() =>
   settings.values['editor.insertSpaces'] ? `Spaces: ${settings.values['editor.tabSize']}` : `Tab size: ${settings.values['editor.tabSize']}`,
 );
+
+function plural(n: number, one: string, many: string): string {
+  return `${n.toLocaleString()} ${n === 1 ? one : many}`;
+}
 
 function toggleEol(): void {
   if (doc.value) documents.setEol(doc.value.path, doc.value.eol === 'lf' ? 'crlf' : 'lf');
@@ -31,16 +38,30 @@ function toggleBom(): void {
 <template>
   <footer class="status" aria-label="Status">
     <div class="group">
-      <span v-if="workspace.info" class="item folder" :title="workspace.info.displayPath">{{ workspace.info.name }}</span>
+      <button
+        v-if="workspace.info && git.branchLabel"
+        type="button"
+        class="item button"
+        :title="changes > 0 ? `${git.branchLabel}: ${plural(changes, 'changed file', 'changed files')}. Show changes.` : `${git.branchLabel}. Show changes.`"
+        @click="commands.execute('view.changes')"
+      >
+        <GitBranch :size="13" :stroke-width="1.75" aria-hidden="true" />
+        <span class="branch">{{ git.branchLabel }}</span>
+        <span v-if="changes > 0" class="muted">{{ plural(changes, 'change', 'changes') }}</span>
+      </button>
       <button
         v-if="workspace.info && !workspace.info.trusted"
         type="button"
         class="item button restricted"
-        title="Restricted Mode: language servers and assistants are off. Click to trust this folder."
+        title="Restricted Mode: Git, language servers and assistants are off. Click to trust this folder."
         @click="commands.execute('workspace.trust')"
       >
         <ShieldAlert :size="13" :stroke-width="1.75" aria-hidden="true" />Restricted
       </button>
+      <span v-if="status.errors > 0 || status.warnings > 0" class="item problems" :title="`${plural(status.errors, 'error', 'errors')}, ${plural(status.warnings, 'warning', 'warnings')} in open files`">
+        <template v-if="status.errors > 0"><CircleAlert :size="13" :stroke-width="1.75" class="error-icon" aria-hidden="true" />{{ plural(status.errors, 'error', 'errors') }}</template>
+        <template v-if="status.warnings > 0"><TriangleAlert :size="13" :stroke-width="1.75" class="warn-icon" aria-hidden="true" />{{ plural(status.warnings, 'warning', 'warnings') }}</template>
+      </span>
       <button v-if="unsaved > 0" type="button" class="item button unsaved" title="Save all (Ctrl+Alt+S)" @click="commands.execute('file.saveAll')">
         <WispStroke variant="glyph" />
         {{ unsaved }} unsaved
@@ -57,19 +78,21 @@ function toggleBom(): void {
       <span v-else-if="doc.disk === 'deleted'" class="item error">
         <FileX :size="13" :stroke-width="1.75" aria-hidden="true" />Deleted on disk
       </span>
-      <span class="item" aria-live="off">
+      <button type="button" class="item button" title="Go to line (Ctrl+G)" @click="commands.execute('go.line')">
         Ln {{ status.line }}, Col {{ status.column }}<template v-if="status.selected"> ({{ status.selected }} selected)</template>
-      </span>
+      </button>
       <button type="button" class="item button" title="Indentation settings" @click="commands.execute('view.settings')">
         {{ indentation }}
-      </button>
-      <button type="button" class="item button" :title="`Line endings: ${doc.eol === 'lf' ? 'LF' : 'CRLF'}. Click to switch.`" @click="toggleEol">
-        {{ doc.eol === 'lf' ? 'LF' : 'CRLF' }}
       </button>
       <button type="button" class="item button" :title="doc.bom ? 'Saved with a byte order mark. Click to remove it.' : 'Click to save with a byte order mark.'" @click="toggleBom">
         {{ doc.bom ? 'UTF-8 with BOM' : 'UTF-8' }}
       </button>
-      <span class="item">{{ status.languageName }}</span>
+      <button type="button" class="item button" :title="`Line endings: ${doc.eol === 'lf' ? 'LF' : 'CRLF'}. Click to switch.`" @click="toggleEol">
+        {{ doc.eol === 'lf' ? 'LF' : 'CRLF' }}
+      </button>
+      <button type="button" class="item button language" title="Change language mode" @click="commands.execute('editor.language')">
+        {{ status.languageName || 'Plain Text' }}
+      </button>
     </div>
   </footer>
 </template>
@@ -79,18 +102,22 @@ function toggleBom(): void {
   display: flex;
   justify-content: space-between;
   align-items: stretch;
+  gap: var(--space-2);
   height: var(--status-height);
-  padding: 0 var(--space-2);
+  flex: none;
+  padding: 0 var(--space-1);
   font-size: var(--text-sm);
   color: var(--ink-muted);
   background: var(--ground-rail);
   border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
 }
 
 .group {
   display: flex;
   align-items: stretch;
   min-width: 0;
+  overflow: hidden;
 }
 
 .item {
@@ -101,10 +128,15 @@ function toggleBom(): void {
   white-space: nowrap;
 }
 
-.folder {
-  color: var(--ink);
+.branch {
+  max-width: 200px;
   overflow: hidden;
+  color: var(--ink);
   text-overflow: ellipsis;
+}
+
+.muted {
+  color: var(--ink-muted);
 }
 
 .button {
@@ -131,15 +163,26 @@ function toggleBom(): void {
   color: var(--sage);
 }
 
-.restricted :deep(svg) {
+.restricted :deep(svg),
+.warn :deep(svg),
+.warn-icon {
   color: var(--ochre);
 }
 
-.warn :deep(svg) {
-  color: var(--ochre);
-}
-
-.error :deep(svg) {
+.error :deep(svg),
+.error-icon {
   color: var(--rose);
+}
+
+.problems {
+  gap: 4px;
+
+  svg + * {
+    margin-right: var(--space-1);
+  }
+}
+
+.language {
+  color: var(--ink);
 }
 </style>

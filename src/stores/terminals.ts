@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia';
 import { markRaw, ref, watch } from 'vue';
 import { minimumContrast, terminalTheme } from '@/features/terminal/theme';
+import { focusActiveEditor } from '@/features/editor/activeEditor';
+import type { LinkTarget } from '@/features/terminal/links';
 import type { SessionStatus, TerminalSession } from '@/features/terminal/session';
+import { useDocuments } from '@/stores/documents';
+import { useExplorer } from '@/stores/explorer';
 import { useLayout } from '@/stores/layout';
 import { useNotices } from '@/stores/notices';
 import { useSettings } from '@/stores/settings';
@@ -68,8 +72,30 @@ export const useTerminals = defineStore('terminals', () => {
     }
   }
 
-  /** Adds a terminal tab with `profile`, or the default profile when omitted. xterm loads on first use. */
-  async function create(profile?: string | null): Promise<number | null> {
+  async function followLink(target: LinkTarget): Promise<void> {
+    try {
+      if (target.kind === 'url') {
+        await ipc.openUrl(target.url);
+        return;
+      }
+      const { resolved } = target;
+      if (resolved.kind === 'external') {
+        await ipc.revealPath(resolved.path);
+      } else if (resolved.directory) {
+        layout.showView('explorer');
+        if (resolved.path) await useExplorer().reveal(resolved.path);
+      } else if (target.line !== undefined) {
+        await useDocuments().openAt(resolved.path, target.line, target.column ?? 1);
+      } else if (await useDocuments().open(resolved.path)) {
+        requestAnimationFrame(focusActiveEditor);
+      }
+    } catch (error) {
+      notices.error('That link could not be opened.', { detail: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  /** Adds a terminal tab with `profile`, or the default profile when omitted, starting in workspace folder `cwd`. xterm loads on first use. */
+  async function create(profile?: string | null, cwd: string | null = null): Promise<number | null> {
     if (!isDesktop()) {
       notices.warning('Terminals need the WispCode desktop app.');
       return null;
@@ -77,8 +103,9 @@ export const useTerminals = defineStore('terminals', () => {
     const { TerminalSession } = await import('@/features/terminal/session');
     const key = nextKey++;
     const chosen = profile === undefined ? settings.values['terminal.defaultProfile'] || null : profile;
-    const launch = { profile: chosen, customShell: settings.values['terminal.shell'] || null };
+    const launch = { profile: chosen, customShell: settings.values['terminal.shell'] || null, cwd };
     const created = new TerminalSession(options(), launch, {
+      onLink: (target) => { void followLink(target); },
       onStatus: (status, detail) => {
         const entry = tab(key);
         if (!entry) return;
@@ -104,7 +131,7 @@ export const useTerminals = defineStore('terminals', () => {
     sessions.set(key, markRaw(created));
     tabs.value.push({ key, title: 'Terminal', status: 'starting', exitCode: null });
     activeKey.value = key;
-    layout.panelVisible = true;
+    layout.showPanel('terminal');
     return key;
   }
 
@@ -126,7 +153,7 @@ export const useTerminals = defineStore('terminals', () => {
     sessions.delete(key);
     tabs.value.splice(index, 1);
     if (activeKey.value === key) activeKey.value = tabs.value[Math.min(index, tabs.value.length - 1)]?.key ?? null;
-    if (tabs.value.length === 0) layout.panelVisible = false;
+    if (tabs.value.length === 0 && layout.panelView === 'terminal') layout.hidePanel();
   }
 
   function closeAll(): void {
@@ -135,12 +162,12 @@ export const useTerminals = defineStore('terminals', () => {
 
   /** Shows the panel, opening a first terminal if there is none; hides it when already shown. */
   async function toggle(): Promise<void> {
-    if (layout.panelVisible) {
-      layout.panelVisible = false;
+    if (layout.panelVisible && layout.panelView === 'terminal' && !layout.focusMode) {
+      layout.hidePanel();
       return;
     }
     if (tabs.value.length === 0 && (await create()) === null) return;
-    layout.panelVisible = true;
+    layout.showPanel('terminal');
     if (activeKey.value !== null) activate(activeKey.value);
   }
 

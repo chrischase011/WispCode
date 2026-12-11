@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type * as Monaco from 'monaco-editor/editor/editor.api';
 import { loadMonaco } from '../loader';
-import { setActiveEditor } from '../activeEditor';
+import { watchMarkers } from '../markers';
+import { activeEditor, setActiveEditor } from '../activeEditor';
 import { useDocuments } from '@/stores/documents';
 import { useEditorStatus } from '@/stores/editorStatus';
 import { useNotices } from '@/stores/notices';
 import { useSettings } from '@/stores/settings';
+
+const props = defineProps<{ groupId: number }>();
 
 const documents = useDocuments();
 const settings = useSettings();
@@ -18,6 +21,8 @@ const failed = ref(false);
 let editor: Monaco.editor.IStandaloneCodeEditor | null = null;
 let api: Awaited<ReturnType<typeof loadMonaco>> | null = null;
 let shownPath: string | null = null;
+const isActiveGroup = computed(() => documents.activeGroupId === props.groupId);
+const groupPath = computed(() => documents.group(props.groupId)?.active ?? null);
 const disposables: Monaco.IDisposable[] = [];
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -75,21 +80,40 @@ function documentOptions(path: string | null): Monaco.editor.IEditorOptions {
 function show(path: string | null): void {
   if (!editor || !api) return;
   if (shownPath && documents.find(shownPath)) {
-    documents.saveViewState(shownPath, editor.saveViewState());
+    documents.saveViewState(shownPath, props.groupId, editor.saveViewState());
   }
   shownPath = path;
   const model = path ? documents.model(path) : null;
   editor.setModel(model);
   editor.updateOptions({ ...baseOptions(), ...documentOptions(path) });
   if (path && model) {
-    const view = documents.viewState(path);
+    const view = documents.viewState(path, props.groupId);
     if (view) editor.restoreViewState(view);
-    status.languageName = api.languageName(model.getLanguageId());
-    updateCursor();
+    applyReveal();
+    publishStatus();
   }
 }
 
+function publishStatus(): void {
+  if (!isActiveGroup.value || !api) return;
+  const model = editor?.getModel();
+  status.languageName = model ? api.languageName(model.getLanguageId()) : '';
+  updateCursor();
+}
+
+/** Moves the cursor when a search result or similar asked for this file. */
+function applyReveal(): void {
+  const request = documents.reveal;
+  if (!editor || !request || request.group !== props.groupId || request.path !== shownPath) return;
+  documents.reveal = null;
+  const end = request.endColumn ?? request.column;
+  editor.setSelection({ startLineNumber: request.line, startColumn: request.column, endLineNumber: request.line, endColumn: end });
+  editor.revealLineInCenterIfOutsideViewport(request.line);
+  editor.focus();
+}
+
 function updateCursor(): void {
+  if (!isActiveGroup.value) return;
   const selection = editor?.getSelection();
   const model = editor?.getModel();
   if (!selection || !model) return;
@@ -108,28 +132,38 @@ onMounted(async () => {
   }
   if (!container.value) return;
   api.applyEditorTheme(settings.theme);
+  watchMarkers(api.monaco, status);
   editor = api.monaco.editor.create(container.value, {
     ...baseOptions(),
     model: null,
     theme: api.EDITOR_THEME,
   });
-  setActiveEditor(editor);
+  if (isActiveGroup.value) setActiveEditor(editor);
   disposables.push(editor.onDidChangeCursorSelection(updateCursor));
-  show(documents.activePath);
+  disposables.push(editor.onDidFocusEditorWidget(() => { documents.focusGroup(props.groupId); }));
+  show(groupPath.value);
 });
 
-watch(
-  () => documents.activePath,
-  (path) => {
-    show(path);
-  },
-);
+watch(isActiveGroup, (active) => {
+  if (!active || !editor) return;
+  setActiveEditor(editor);
+  publishStatus();
+});
+
+watch(() => documents.reveal, applyReveal);
+
+// Change Language Mode, or a file renamed to another extension.
+watch(() => (shownPath ? documents.find(shownPath)?.languageId : null), publishStatus);
+
+watch(groupPath, (path) => {
+  show(path);
+});
 
 // A document opened while Monaco was still loading.
 watch(
   () => documents.docs.length,
   () => {
-    if (shownPath !== documents.activePath) show(documents.activePath);
+    if (shownPath !== groupPath.value) show(groupPath.value);
   },
 );
 
@@ -156,9 +190,9 @@ watch(
 );
 
 onBeforeUnmount(() => {
-  if (editor && shownPath) documents.saveViewState(shownPath, editor.saveViewState());
+  if (editor && shownPath) documents.saveViewState(shownPath, props.groupId, editor.saveViewState());
   for (const d of disposables) d.dispose();
-  setActiveEditor(null);
+  if (activeEditor() === editor) setActiveEditor(null);
   editor?.dispose();
   editor = null;
 });

@@ -47,6 +47,10 @@ describe('eventToChord', () => {
     expect(eventToChord(key('`', 'Backquote', { ctrlKey: true }))).toBe(parseKeybinding('Ctrl+`', false));
     expect(eventToChord(key('~', 'Backquote', { ctrlKey: true, shiftKey: true }))).toBe(parseKeybinding('Ctrl+Shift+`', false));
   });
+
+  it('reads the backslash key by its code', () => {
+    expect(eventToChord(key('|', 'Backslash', { ctrlKey: true, shiftKey: true }))).toBe(parseKeybinding('Ctrl+Shift+\\', false));
+  });
 });
 
 describe('formatChord', () => {

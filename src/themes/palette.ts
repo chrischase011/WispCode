@@ -70,6 +70,7 @@ const CSS_KEYS: [keyof Omit<Palette, 'scheme' | 'syntax'>, string][] = [
   ['ink', '--ink'],
   ['inkMuted', '--ink-muted'],
   ['inkFaint', '--ink-faint'],
+  ['gutter', '--gutter'],
   ['ember', '--ember'],
   ['emberInk', '--ember-ink'],
   ['emberStrong', '--ember-strong'],

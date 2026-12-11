@@ -84,6 +84,7 @@ export function eventToChord(event: KeyLike): string | null {
   else if (code === 'Minus') key = '-';
   else if (code === 'Comma') key = ',';
   else if (code === 'Backquote') key = '`';
+  else if (code === 'Backslash') key = '\\';
   const mods: Modifier[] = [];
   if (event.ctrlKey) mods.push('Ctrl');
   if (event.altKey) mods.push('Alt');

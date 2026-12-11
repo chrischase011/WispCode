@@ -23,10 +23,15 @@
   --radius-sm: 4px;
   --radius-md: 6px;
 
-  --rail-width: 44px;
+  --titlebar-height: 36px;
+  --panel-bar-height: 32px;
   --tab-height: 34px;
   --status-height: 24px;
   --row-height: 22px;
+
+  /* The platform close button colour; a window convention, not a theme colour. */
+  --window-close: #c42b1c;
+  --window-close-ink: #ffffff;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --duration: 160ms;

@@ -7,5 +7,8 @@ export const useEditorStatus = defineStore('editorStatus', () => {
   const column = ref(1);
   const selected = ref(0);
   const languageName = ref('');
-  return { line, column, selected, languageName };
+  /** Problems reported for open files, across every model. */
+  const errors = ref(0);
+  const warnings = ref(0);
+  return { line, column, selected, languageName, errors, warnings };
 });

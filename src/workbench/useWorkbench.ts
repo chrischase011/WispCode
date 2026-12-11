@@ -10,12 +10,19 @@ import { useSettings } from '@/stores/settings';
 import { useTerminals } from '@/stores/terminals';
 import { useThemes } from '@/stores/themes';
 import { useWorkspace } from '@/stores/workspace';
+import { useGit } from '@/stores/git';
+import { useOutput } from '@/stores/output';
+import { useSearch } from '@/stores/search';
 import { useDialog } from '@/stores/dialog';
 import { usePrompt } from '@/stores/prompt';
 import { nameProblem } from '@/features/explorer/names';
 import { parentPath } from '@/features/explorer/tree';
-import { loadTabs, saveTabs } from './session';
-import { pasteIntoEditor, runEditorAction } from '@/features/editor/activeEditor';
+import { loadSession, saveSession } from './session';
+import { focusActiveEditor, pasteIntoEditor, runEditorAction } from '@/features/editor/activeEditor';
+import { MAX_GROUPS } from '@/features/editor/groups';
+
+// Set while a folder's tabs are being reopened, so the half-restored state is not saved over the stored one.
+let restoring = false;
 
 /**
  * Coordinates the stores for actions that span them: switching folders safely,
@@ -32,19 +39,40 @@ export function useWorkbench() {
   const dialog = useDialog();
   const terminals = useTerminals();
   const prompt = usePrompt();
+  const git = useGit();
+  const search = useSearch();
+  const output = useOutput();
 
   async function restoreFolder(): Promise<void> {
     await explorer.openRoot();
     const folder = workspace.info?.displayPath;
     if (!folder) return;
-    const { paths, active } = loadTabs(folder);
-    for (const path of paths) await documents.open(path, { activate: false });
-    if (active) documents.activate(active);
+    const session = loadSession(folder);
+    restoring = true;
+    try {
+      const ids = documents.layoutGroups(session.groups);
+      for (const [index, saved] of session.groups.entries()) {
+        const id = ids[index];
+        if (id === undefined) continue;
+        for (const path of saved.paths) await documents.open(path, { activate: false, group: id });
+        for (const path of saved.pinned) documents.pin(path, true, id);
+        if (saved.active) documents.activate(saved.active, id);
+      }
+      const activeId = ids[session.activeGroup];
+      if (activeId !== undefined) documents.focusGroup(activeId);
+      documents.dropEmptyGroups();
+    } finally {
+      restoring = false;
+    }
   }
 
   // Terminals started in the old folder end with it.
   async function afterFolderOpened(): Promise<void> {
     terminals.closeAll();
+    git.reset();
+    search.reset();
+    output.info('WispCode', `Opened ${workspace.info?.name ?? 'folder'}${workspace.info?.trusted ? '' : ' in Restricted Mode'}.`);
+    git.refresh();
     await restoreFolder();
   }
 
@@ -62,6 +90,8 @@ export function useWorkbench() {
     if (!(await documents.closeAll())) return;
     terminals.closeAll();
     explorer.reset();
+    git.reset();
+    search.reset();
     await workspace.close();
   }
 
@@ -144,14 +174,27 @@ export function useWorkbench() {
 
   /** Call once, from the root component. */
   function installWatchers(): void {
-    // Remember open tabs per folder.
+    // Remember open tabs and groups per folder.
     watch(
-      () => [documents.docs.map((d) => d.path), documents.activePath] as const,
-      ([paths, active]) => {
+      () => ({
+        groups: documents.groups.map((g) => ({
+          paths: g.tabs.map((t) => t.path),
+          pinned: g.tabs.filter((t) => t.pinned).map((t) => t.path),
+          active: g.active,
+          size: Math.round(g.size * 1000) / 1000,
+        })),
+        activeGroup: Math.max(0, documents.groups.findIndex((g) => g.id === documents.activeGroupId)),
+      }),
+      (session) => {
         const folder = workspace.info?.displayPath;
-        if (folder) saveTabs(folder, paths, active);
+        if (folder && !restoring) saveSession(folder, session);
       },
+      { deep: true },
     );
+
+    // Git status follows saves and trust changes.
+    watch(() => documents.dirtyDocs.length, (now, before) => { if (now < before) git.refresh(); });
+    watch(() => workspace.info?.trusted, (now, before) => { if (now !== before && workspace.info) git.refresh(); });
 
     watch(
       () => themes.broken.find((b) => b.id === settings.values['workbench.theme']),
@@ -178,7 +221,11 @@ export function useWorkbench() {
 
     const onFocus = () => {
       void documents.checkDisk();
-      if (workspace.info) void explorer.refresh();
+      if (workspace.info) {
+        void explorer.refresh();
+        git.refresh();
+        search.invalidateFiles();
+      }
     };
     window.addEventListener('focus', onFocus);
     cleanups.push(() => { window.removeEventListener('focus', onFocus); });
@@ -215,6 +262,10 @@ export function useWorkbench() {
     return () => { for (const cleanup of cleanups) cleanup(); };
   }
 
+  function focusEditorSoon(): void {
+    requestAnimationFrame(() => { focusActiveEditor(); });
+  }
+
   function registerCommands(): () => void {
     const hasFolder = () => workspace.info !== null;
     const hasDoc = () => documents.active !== null;
@@ -230,9 +281,9 @@ export function useWorkbench() {
       commands.register({ id: 'file.saveAll', title: 'Save All', category: 'File', keybinding: 'Mod+Alt+S', enabled: () => documents.dirtyDocs.length > 0, run: async () => { await documents.saveAll(); } }),
       commands.register({ id: 'file.revert', title: 'Revert File to Saved', category: 'File', enabled: () => documents.active?.dirty === true, run: async () => { if (documents.activePath) await documents.reload(documents.activePath); } }),
       commands.register({ id: 'editor.close', title: 'Close Editor', category: 'View', keybinding: 'Mod+W', enabled: hasDoc, run: async () => { await documents.close(); } }),
-      commands.register({ id: 'editor.closeOthers', title: 'Close Other Editors', category: 'View', enabled: () => documents.docs.length > 1, run: async () => { if (documents.activePath) await documents.closeOthers(documents.activePath); } }),
-      commands.register({ id: 'editor.closeToRight', title: 'Close Editors to the Right', category: 'View', enabled: () => documents.docs.length > 1 && documents.docs.at(-1)?.path !== documents.activePath, run: async () => { if (documents.activePath) await documents.closeToRight(documents.activePath); } }),
-      commands.register({ id: 'editor.closeAll', title: 'Close All Editors', category: 'View', keybinding: 'Mod+Shift+W', enabled: hasDoc, run: async () => { await documents.closeAll(); } }),
+      commands.register({ id: 'editor.closeOthers', title: 'Close Other Editors', category: 'View', enabled: () => (documents.activeGroup?.tabs.length ?? 0) > 1, run: async () => { if (documents.activePath) await documents.closeOthers(documents.activePath); } }),
+      commands.register({ id: 'editor.closeToRight', title: 'Close Editors to the Right', category: 'View', enabled: () => (documents.activeGroup?.tabs.length ?? 0) > 1 && documents.activeGroup?.tabs.at(-1)?.path !== documents.activePath, run: async () => { if (documents.activePath) await documents.closeToRight(documents.activePath); } }),
+      commands.register({ id: 'editor.closeAll', title: 'Close All Editors', category: 'View', keybinding: 'Mod+Shift+W', enabled: hasDoc, run: async () => { await documents.closeAll({ includePinned: false }); } }),
       // Monaco owns these keys; the commands exist for menus and the palette.
       commands.register({ id: 'edit.undo', title: 'Undo', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('undo'); } }),
       commands.register({ id: 'edit.redo', title: 'Redo', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('redo'); } }),
@@ -248,11 +299,25 @@ export function useWorkbench() {
       commands.register({ id: 'edit.find', title: 'Find', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('actions.find'); } }),
       commands.register({ id: 'edit.replace', title: 'Replace', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('editor.action.startFindReplaceAction'); } }),
       commands.register({ id: 'edit.selectAll', title: 'Select All', category: 'Edit', enabled: hasDoc, run: () => { runEditorAction('editor.action.selectAll'); } }),
-      commands.register({ id: 'editor.next', title: 'Next Editor', category: 'View', keybinding: 'Ctrl+PageDown', enabled: () => documents.docs.length > 1, run: () => { documents.cycle(1); } }),
-      commands.register({ id: 'editor.previous', title: 'Previous Editor', category: 'View', keybinding: 'Ctrl+PageUp', enabled: () => documents.docs.length > 1, run: () => { documents.cycle(-1); } }),
+      commands.register({ id: 'editor.next', title: 'Next Editor', category: 'View', keybinding: 'Ctrl+PageDown', enabled: () => (documents.activeGroup?.tabs.length ?? 0) > 1, run: () => { documents.cycle(1); } }),
+      commands.register({ id: 'editor.previous', title: 'Previous Editor', category: 'View', keybinding: 'Ctrl+PageUp', enabled: () => (documents.activeGroup?.tabs.length ?? 0) > 1, run: () => { documents.cycle(-1); } }),
       commands.register({ id: 'editor.revealInExplorer', title: 'Reveal Active File in Explorer', category: 'View', enabled: hasDoc, run: async () => { if (documents.activePath) { layout.showView('explorer'); await explorer.reveal(documents.activePath); } } }),
-      commands.register({ id: 'view.toggleSidebar', title: 'Toggle Side Bar', category: 'View', keybinding: 'Mod+B', run: () => { layout.sidebarVisible = !layout.sidebarVisible; } }),
+      commands.register({ id: 'view.toggleSidebar', title: 'Toggle Side Bar', category: 'View', keybinding: 'Mod+B', run: () => { if (layout.focusMode) layout.showView(layout.view); else layout.sidebarVisible = !layout.sidebarVisible; } }),
       commands.register({ id: 'view.explorer', title: 'Show Explorer', category: 'View', keybinding: 'Mod+Shift+E', run: () => { layout.showView('explorer'); requestAnimationFrame(() => document.getElementById('explorer-tree')?.focus()); } }),
+      commands.register({ id: 'view.search', title: 'Search in Folder', category: 'View', keybinding: 'Mod+Shift+F', enabled: hasFolder, run: () => { layout.showView('search'); search.focusInput(); } }),
+      commands.register({ id: 'view.changes', title: 'Show Changes', category: 'View', keybinding: 'Mod+Shift+G', run: () => { layout.showView('changes'); git.refresh(); } }),
+      commands.register({ id: 'view.togglePanel', title: 'Toggle Panel', category: 'View', keybinding: 'Mod+J', run: async () => { if (layout.panelVisible && !layout.focusMode) layout.hidePanel(); else if (layout.panelView === 'terminal' && terminals.tabs.length === 0) await terminals.toggle(); else layout.showPanel(layout.panelView); } }),
+      commands.register({ id: 'output.toggle', title: 'Toggle Output', category: 'View', keybinding: 'Mod+Shift+U', run: () => { if (layout.panelVisible && layout.panelView === 'output' && !layout.focusMode) layout.hidePanel(); else layout.showPanel('output'); } }),
+      commands.register({ id: 'panel.maximize', title: 'Maximize Panel', category: 'View', enabled: () => layout.panelVisible, run: () => { layout.panelMaximized = !layout.panelMaximized; } }),
+      commands.register({ id: 'view.focusMode', title: 'Toggle Focus Mode', category: 'View', keybinding: 'Mod+Alt+Z', run: () => { layout.focusMode = !layout.focusMode; } }),
+      commands.register({ id: 'view.breadcrumbs', title: 'Toggle Breadcrumbs', category: 'View', run: () => { layout.breadcrumbs = !layout.breadcrumbs; } }),
+      commands.register({ id: 'go.file', title: 'Go to File…', category: 'Go', keybinding: 'Mod+P', inTerminal: true, enabled: hasFolder, run: () => { layout.quickOpenOpen = true; } }),
+      commands.register({ id: 'editor.split', title: 'Split Editor Right', category: 'View', keybinding: 'Mod+\\', enabled: () => hasDoc() && documents.groups.length < MAX_GROUPS, run: () => { documents.split(); } }),
+      commands.register({ id: 'editor.pin', title: 'Pin Editor', category: 'View', enabled: () => documents.activePath !== null && !documents.isPinned(documents.activePath), run: () => { if (documents.activePath) documents.pin(documents.activePath, true); } }),
+      commands.register({ id: 'editor.unpin', title: 'Unpin Editor', category: 'View', enabled: () => documents.activePath !== null && documents.isPinned(documents.activePath), run: () => { if (documents.activePath) documents.pin(documents.activePath, false); } }),
+      ...[1, 2, 3].map((n) => commands.register({ id: `editor.focusGroup${n}`, title: `Focus Editor Group ${n}`, category: 'View', keybinding: `Mod+${n}`, enabled: () => documents.groups.length >= n, run: () => { const g = documents.groups[n - 1]; if (g) { documents.focusGroup(g.id); focusEditorSoon(); } } })),
+      commands.register({ id: 'editor.language', title: 'Change Language Mode…', category: 'View', enabled: hasDoc, run: () => { layout.languagePickerOpen = true; } }),
+      commands.register({ id: 'git.refresh', title: 'Refresh Git Status', category: 'Git', enabled: hasFolder, run: () => git.refreshNow() }),
       commands.register({ id: 'terminal.toggle', title: 'Toggle Terminal', category: 'Terminal', keybinding: 'Ctrl+`', inTerminal: true, enabled: isDesktop, run: () => terminals.toggle() }),
       commands.register({ id: 'terminal.new', title: 'New Terminal', category: 'Terminal', keybinding: 'Ctrl+Shift+`', inTerminal: true, enabled: isDesktop, run: async () => { await terminals.create(); } }),
       commands.register({ id: 'terminal.newWithProfile', title: 'New Terminal with Profile…', category: 'Terminal', enabled: isDesktop, run: () => { layout.profilePicker = 'launch'; } }),

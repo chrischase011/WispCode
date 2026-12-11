@@ -74,34 +74,115 @@ mod tests {
 }
 
 /// Opens the OS file manager at `path`; with `select`, its parent opens with the item
-/// highlighted where the platform supports it. Arguments are passed structurally, not through a shell.
+/// highlighted where the platform supports it. Never opens or runs a file.
 pub fn show_in_file_manager(path: &Path, select: bool) -> io::Result<()> {
-    let mut command = if cfg!(target_os = "windows") {
-        let mut c = std::process::Command::new("explorer");
-        if select {
-            c.arg("/select,");
-        }
-        c
-    } else if cfg!(target_os = "macos") {
-        let mut c = std::process::Command::new("open");
-        if select {
-            c.arg("-R");
-        }
-        c
-    } else {
-        std::process::Command::new("xdg-open")
+    #[cfg(windows)]
+    {
+        windows_shell::show(path, select || !path.is_dir())
+    }
+    #[cfg(not(windows))]
+    {
+        let mut command = if cfg!(target_os = "macos") {
+            let mut c = std::process::Command::new("open");
+            if select {
+                c.arg("-R");
+            }
+            c
+        } else {
+            std::process::Command::new("xdg-open")
+        };
+        let target = if select && !cfg!(target_os = "macos") {
+            path.parent().unwrap_or(path)
+        } else {
+            path
+        };
+        let mut child = command.arg(target).spawn()?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+}
+
+/// Uses the shell API rather than `explorer /select,`, whose command line splits on commas.
+#[cfg(windows)]
+mod windows_shell {
+    use std::io;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use std::ptr;
+
+    use windows_sys::Win32::System::Com::{
+        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
     };
-    let target = if select && !cfg!(any(target_os = "windows", target_os = "macos")) {
-        path.parent().unwrap_or(path)
-    } else {
-        path
+    use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
+    use windows_sys::Win32::UI::Shell::{
+        ILFree, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW,
     };
-    let mut child = command.arg(target).spawn()?;
-    // Reap the launcher; explorer exits non-zero even on success, so the status is ignored.
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    fn wide(path: &Path) -> Vec<u16> {
+        path.as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    pub fn show(path: &Path, select: bool) -> io::Result<()> {
+        let name = wide(path);
+        if !select {
+            let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+            // SAFETY: both strings are NUL-terminated and outlive the call; optional arguments are null.
+            let result = unsafe {
+                ShellExecuteW(
+                    ptr::null_mut(),
+                    verb.as_ptr(),
+                    name.as_ptr(),
+                    ptr::null(),
+                    ptr::null(),
+                    SW_SHOWNORMAL,
+                )
+            };
+            return if result as isize > 32 {
+                Ok(())
+            } else {
+                Err(io::Error::other("the folder could not be shown"))
+            };
+        }
+        // SAFETY: COM is initialised for this thread only and balanced below when it succeeded.
+        let init = unsafe {
+            CoInitializeEx(
+                ptr::null(),
+                (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+            )
+        };
+        let mut pidl: *mut ITEMIDLIST = ptr::null_mut();
+        // SAFETY: `name` is NUL-terminated; on success `pidl` is owned here and freed with ILFree.
+        let mut hr = unsafe {
+            SHParseDisplayName(
+                name.as_ptr(),
+                ptr::null_mut(),
+                &mut pidl,
+                0,
+                ptr::null_mut(),
+            )
+        };
+        if hr >= 0 {
+            // SAFETY: `pidl` is a valid absolute item list; zero children selects that item.
+            hr = unsafe { SHOpenFolderAndSelectItems(pidl, 0, ptr::null(), 0) };
+            // SAFETY: allocated by SHParseDisplayName above and not used afterwards.
+            unsafe { ILFree(pidl) };
+        }
+        if init >= 0 {
+            // SAFETY: balances the successful CoInitializeEx above on the same thread.
+            unsafe { CoUninitialize() };
+        }
+        if hr >= 0 {
+            Ok(())
+        } else {
+            Err(io::Error::other("the file manager could not be opened"))
+        }
+    }
 }
 
 /// A single file or folder name that every supported OS accepts: no separators,

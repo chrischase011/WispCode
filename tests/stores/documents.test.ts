@@ -22,14 +22,17 @@ function doc(path: string, dirty = false): OpenDocument {
   };
 }
 
-function setup(paths: string[], options: { active?: string; dirty?: string[] } = {}) {
+function setup(paths: string[], options: { active?: string; dirty?: string[]; pinned?: string[] } = {}) {
   const documents = useDocuments();
-  for (const p of paths) documents.docs.push(doc(p, options.dirty?.includes(p) ?? false));
-  documents.activePath = options.active ?? paths[0] ?? null;
+  for (const p of paths) documents.attach(doc(p, options.dirty?.includes(p) ?? false), documents.activeGroupId, false);
+  for (const p of options.pinned ?? []) documents.pin(p, true);
+  const active = options.active ?? paths[0];
+  if (active) documents.activate(active);
   return documents;
 }
 
-const open = (documents: ReturnType<typeof useDocuments>) => documents.docs.map((d) => d.path);
+/** Tab order of the active group. */
+const open = (documents: ReturnType<typeof useDocuments>) => documents.activeGroup?.tabs.map((t) => t.path) ?? [];
 
 describe('documents close actions', () => {
   beforeEach(() => {
@@ -88,5 +91,77 @@ describe('documents close actions', () => {
     vi.spyOn(useDialog(), 'ask').mockResolvedValue('cancel');
     expect(await documents.closeOthers('a')).toBe(false);
     expect(open(documents)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('leaves pinned tabs open on Close Others and Close to the Right', async () => {
+    const documents = setup(['a', 'b', 'c'], { pinned: ['c'], active: 'a' });
+    expect(open(documents)).toEqual(['c', 'a', 'b']);
+    await documents.closeOthers('b');
+    expect(open(documents)).toEqual(['c', 'b']);
+    await documents.closeToRight('c');
+    expect(open(documents)).toEqual(['c']);
+  });
+
+  it('keeps pinned tabs on Close All Editors but not when switching folders', async () => {
+    const documents = setup(['a', 'b'], { pinned: ['a'] });
+    await documents.closeAll({ includePinned: false });
+    expect(open(documents)).toEqual(['a']);
+    await documents.closeAll();
+    expect(documents.docs).toEqual([]);
+  });
+});
+
+describe('editor groups', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('splits the active file into a new group that shares the document', () => {
+    const documents = setup(['a', 'b'], { active: 'b' });
+    const first = documents.activeGroupId;
+    const second = documents.split();
+    expect(second).not.toBeNull();
+    expect(documents.groups.map((g) => g.tabs.map((t) => t.path))).toEqual([['a', 'b'], ['b']]);
+    expect(documents.activeGroupId).toBe(second);
+    expect(documents.docs.map((d) => d.path)).toEqual(['a', 'b']);
+    documents.focusGroup(first);
+    expect(documents.activePath).toBe('b');
+  });
+
+  it('does not ask about unsaved changes while another group still shows the file', async () => {
+    const documents = setup(['a'], { dirty: ['a'] });
+    const second = documents.split();
+    const ask = vi.spyOn(useDialog(), 'ask');
+    expect(await documents.close('a', second ?? 0)).toBe(true);
+    expect(ask).not.toHaveBeenCalled();
+    expect(documents.groups).toHaveLength(1);
+    expect(documents.find('a')).toBeDefined();
+  });
+
+  it('asks when the last view of an unsaved file closes', async () => {
+    const documents = setup(['a'], { dirty: ['a'] });
+    const ask = vi.spyOn(useDialog(), 'ask').mockResolvedValue('cancel');
+    expect(await documents.close('a')).toBe(false);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(documents.find('a')).toBeDefined();
+  });
+
+  it('moves a tab to another group and removes the emptied group', () => {
+    const documents = setup(['a', 'b'], { active: 'a' });
+    const first = documents.activeGroupId;
+    const second = documents.split() ?? 0;
+    documents.focusGroup(first);
+    documents.moveToGroup('b', first, second);
+    expect(documents.groups.map((g) => g.tabs.map((t) => t.path))).toEqual([['a'], ['a', 'b']]);
+    documents.moveToGroup('a', first, second);
+    expect(documents.groups).toHaveLength(1);
+    expect(documents.activePath).toBe('a');
+  });
+
+  it('allows at most three groups', () => {
+    const documents = setup(['a']);
+    expect(documents.split()).not.toBeNull();
+    expect(documents.split()).not.toBeNull();
+    expect(documents.split()).toBeNull();
   });
 });

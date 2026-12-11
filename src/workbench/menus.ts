@@ -13,7 +13,7 @@ export interface MenuEntry {
   checked?: MenuToggle;
 }
 
-export type MenuToggle = 'sidebar' | 'terminal' | 'wordWrap' | 'minimap';
+export type MenuToggle = 'sidebar' | 'panel' | 'focus' | 'breadcrumbs' | 'wordWrap' | 'minimap';
 
 export interface MenuDefinition {
   id: string;
@@ -65,11 +65,19 @@ export const MENUS: MenuDefinition[] = [
     mnemonic: 'V',
     entries: [
       { command: 'workbench.palette', label: 'Command Palette…' },
-      { command: 'view.explorer', label: 'Explorer', separated: true },
-      { command: 'view.toggleSidebar', label: 'Side Bar', checked: 'sidebar' },
-      { command: 'terminal.toggle', label: 'Terminal', checked: 'terminal' },
-      { command: 'view.wordWrap', label: 'Word Wrap', checked: 'wordWrap', separated: true },
+      { command: 'view.explorer', label: 'Files', separated: true },
+      { command: 'view.search', label: 'Search' },
+      { command: 'view.changes', label: 'Changes' },
+      { command: 'view.toggleSidebar', label: 'Side Bar', checked: 'sidebar', separated: true },
+      { command: 'view.togglePanel', label: 'Panel', checked: 'panel' },
+      { command: 'terminal.toggle', label: 'Terminal' },
+      { command: 'output.toggle', label: 'Output' },
+      { command: 'view.focusMode', label: 'Focus Mode', checked: 'focus' },
+      { command: 'editor.split', separated: true },
+      { command: 'view.breadcrumbs', label: 'Breadcrumbs', checked: 'breadcrumbs' },
+      { command: 'view.wordWrap', label: 'Word Wrap', checked: 'wordWrap' },
       { command: 'view.minimap', label: 'Minimap', checked: 'minimap' },
+      { command: 'editor.language', separated: true },
       { command: 'theme.select', label: 'Color Theme…', separated: true },
       { command: 'editor.fontBigger', separated: true },
       { command: 'editor.fontSmaller' },
@@ -81,6 +89,7 @@ export const MENUS: MenuDefinition[] = [
     label: 'Go',
     mnemonic: 'G',
     entries: [
+      { command: 'go.file' },
       { command: 'go.line', chord: 'Ctrl+G' },
       { command: 'editor.next', separated: true },
       { command: 'editor.previous' },

@@ -22,3 +22,12 @@ export function pasteIntoEditor(text: string): boolean {
   current.trigger('menu', 'paste', { text });
   return true;
 }
+
+export function focusActiveEditor(): void {
+  current?.focus();
+}
+
+/** The active editor's widget, for actions that need Monaco's own API. */
+export function activeEditor(): Monaco.editor.IStandaloneCodeEditor | null {
+  return current;
+}

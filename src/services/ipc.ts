@@ -1,9 +1,15 @@
 import { invoke, type Channel } from '@tauri-apps/api/core';
 import type {
   DirListing,
+  FileList,
+  FileMatches,
   FileVersion,
+  GitStatus,
   IpcErrorKind,
   RecentWorkspace,
+  ResolvedPath,
+  SearchRequest,
+  SearchSummary,
   SettingsLoad,
   TerminalExit,
   TerminalInfo,
@@ -42,6 +48,11 @@ const KNOWN_KINDS = new Set<string>([
   'terminalClosed',
   'tooManyTerminals',
   'invalidSettings',
+  'invalidPattern',
+  'invalidUrl',
+  'openFailed',
+  'copyIntoItself',
+  'tooManyEntries',
   'io',
   'internal',
 ]);
@@ -91,6 +102,7 @@ export const ipc = {
     call<FileVersion>('fs_write_text', { path, content, bom, expected }),
   fsCreate: (path: string, directory: boolean) => call<null>('fs_create', { path, directory }),
   fsReveal: (path: string) => call<null>('fs_reveal', { path }),
+  fsCopy: (source: string, folder: string) => call<string>('fs_copy', { source, folder }),
 
   settingsLoad: () => call<SettingsLoad>('settings_load'),
   settingsSave: (settings: Record<string, unknown>) => call<null>('settings_save', { settings }),
@@ -107,7 +119,16 @@ export const ipc = {
   terminalResize: (id: number, cols: number, rows: number) => call<null>('terminal_resize', { id, cols, rows }),
   terminalAck: (id: number, bytes: number) => call<null>('terminal_ack', { id, bytes }),
   terminalKill: (id: number) => call<null>('terminal_kill', { id }),
+  terminalResolvePaths: (base: string | null, candidates: string[]) =>
+    call<(ResolvedPath | null)[]>('terminal_resolve_paths', { base, candidates }),
+  openUrl: (url: string) => call<null>('open_url', { url }),
+  revealPath: (path: string) => call<null>('reveal_path', { path }),
   terminalKillAll: () => call<null>('terminal_kill_all'),
+
+  gitStatus: () => call<GitStatus>('git_status'),
+  searchText: (request: SearchRequest, onBatch: Channel<FileMatches[]>) => call<SearchSummary>('search_text', { request, onBatch }),
+  searchCancel: () => call<null>('search_cancel'),
+  searchFiles: () => call<FileList>('search_files'),
 
   clipboardReadText: () => call<string>('clipboard_read_text'),
   clipboardWriteText: (text: string) => call<null>('clipboard_write_text', { text }),

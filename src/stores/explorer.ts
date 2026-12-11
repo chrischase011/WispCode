@@ -11,6 +11,8 @@ export const useExplorer = defineStore('explorer', () => {
   const dirs = shallowRef(new Map<string, DirState>());
   const expanded = shallowRef(new Set<string>());
   const activePath = ref<string | null>(null);
+  /** Entry marked by Copy, pasted by Paste. Only WispCode's own explorer reads it. */
+  const copied = ref<{ path: string; kind: 'file' | 'directory' } | null>(null);
   /** Guards against an older listing overwriting a newer one after a refresh. */
   const requestIds = new Map<string, number>();
   let generation = 0;
@@ -51,6 +53,7 @@ export const useExplorer = defineStore('explorer', () => {
     dirs.value = new Map();
     expanded.value = new Set();
     activePath.value = null;
+    copied.value = null;
     requestIds.clear();
   }
 
@@ -105,6 +108,7 @@ export const useExplorer = defineStore('explorer', () => {
     expanded,
     rows,
     activePath,
+    copied,
     openRoot,
     reset,
     expand,

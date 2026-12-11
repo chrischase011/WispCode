@@ -2,6 +2,9 @@ mod clipboard;
 mod error;
 mod filesystem;
 mod fsutil;
+mod git;
+mod links;
+mod search;
 mod settings;
 mod terminal;
 mod themes;
@@ -9,6 +12,7 @@ mod workspace;
 
 use tauri::Manager;
 
+use search::SearchState;
 use settings::SettingsPath;
 use terminal::TerminalState;
 use themes::ThemesState;
@@ -26,6 +30,7 @@ pub fn run() {
             app.manage(TrustStore::load(data_dir.join("trust.json")));
             app.manage(WorkspaceState::default());
             app.manage(TerminalState::default());
+            app.manage(SearchState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -40,11 +45,19 @@ pub fn run() {
             workspace::workspace_set_trusted,
             workspace::workspace_trusted_list,
             workspace::workspace_remove_trusted,
+            git::git_status,
+            search::search_text,
+            search::search_cancel,
+            search::search_files,
             filesystem::fs_list_dir,
             filesystem::fs_read_text,
             filesystem::fs_stat,
             filesystem::fs_write_text,
             filesystem::fs_create,
+            filesystem::fs_copy,
+            links::open_url,
+            links::reveal_path,
+            links::terminal_resolve_paths,
             filesystem::fs_reveal,
             settings::settings_load,
             settings::settings_save,

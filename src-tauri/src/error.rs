@@ -30,12 +30,22 @@ pub enum AppError {
     IsDirectory,
     #[error("A file with that name already exists.")]
     AlreadyExists,
+    #[error("Only web links (http and https) can be opened.")]
+    InvalidUrl,
+    #[error("The link could not be opened in your browser.")]
+    OpenFailed,
+    #[error("A folder cannot be pasted inside itself.")]
+    CopyIntoItself,
+    #[error("That folder has more than {limit} items, which is too many to copy here.")]
+    TooManyEntries { limit: usize },
     #[error("No shell was found. Set one in Settings under Terminal.")]
     ShellNotFound,
     #[error("That terminal has already closed.")]
     TerminalClosed,
     #[error("Too many terminals are open. Close one and try again.")]
     TooManyTerminals,
+    #[error("The search pattern is not valid: {0}")]
+    InvalidPattern(String),
     #[error("Settings could not be saved: {0}")]
     InvalidSettings(String),
     #[error("A file system error occurred ({0}).")]
@@ -60,9 +70,14 @@ impl AppError {
             Self::Encoding => "encoding",
             Self::IsDirectory => "isDirectory",
             Self::AlreadyExists => "alreadyExists",
+            Self::InvalidUrl => "invalidUrl",
+            Self::OpenFailed => "openFailed",
+            Self::CopyIntoItself => "copyIntoItself",
+            Self::TooManyEntries { .. } => "tooManyEntries",
             Self::ShellNotFound => "shellNotFound",
             Self::TerminalClosed => "terminalClosed",
             Self::TooManyTerminals => "tooManyTerminals",
+            Self::InvalidPattern(_) => "invalidPattern",
             Self::InvalidSettings(_) => "invalidSettings",
             Self::Io(_) => "io",
             Self::Internal => "internal",

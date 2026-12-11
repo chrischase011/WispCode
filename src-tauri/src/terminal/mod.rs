@@ -58,7 +58,7 @@ pub struct TerminalExit {
     code: Option<u32>,
 }
 
-fn home_dir() -> Option<PathBuf> {
+pub(crate) fn home_dir() -> Option<PathBuf> {
     let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     std::env::var_os(var)
         .map(PathBuf::from)
@@ -74,6 +74,9 @@ pub struct SpawnRequest {
     profile: Option<String>,
     /// The `terminal.shell` setting, used only by the `custom` profile.
     custom_shell: Option<String>,
+    /// A workspace-relative folder to start in; empty or absent means the root.
+    #[serde(default)]
+    cwd: Option<String>,
 }
 
 #[tauri::command]
@@ -93,9 +96,16 @@ pub async fn terminal_spawn(
     {
         return Err(AppError::TooManyTerminals);
     }
-    let cwd = match workspace.get() {
-        Ok(ws) => ws.root().to_path_buf(),
-        Err(_) => home_dir().ok_or(AppError::NotFound)?,
+    let cwd = match (workspace.get(), request.cwd.as_deref()) {
+        (Ok(ws), Some(folder)) if !folder.is_empty() => {
+            let path = ws.resolve_existing(folder)?;
+            if !path.is_dir() {
+                return Err(AppError::InvalidPath);
+            }
+            path
+        }
+        (Ok(ws), _) => ws.root().to_path_buf(),
+        (Err(_), _) => home_dir().ok_or(AppError::NotFound)?,
     };
     let id = terminals.next_id.fetch_add(1, Ordering::Relaxed) + 1;
     let registry = Arc::clone(&terminals.sessions);

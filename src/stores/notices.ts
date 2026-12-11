@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import { useOutput } from './output';
 
 export type NoticeKind = 'info' | 'success' | 'warning' | 'error';
 
@@ -57,6 +58,9 @@ export const useNotices = defineStore('notices', () => {
 
     const delay = AUTO_DISMISS_MS[kind];
     if (delay !== null) timers.set(id, setTimeout(() => { dismiss(id); }, delay));
+    // Kept in the Output panel so a dismissed message can still be read.
+    const logged = options.detail ? `${message}\n${options.detail}` : message;
+    useOutput()[kind === 'success' ? 'info' : kind]('WispCode', logged);
     return id;
   }
 

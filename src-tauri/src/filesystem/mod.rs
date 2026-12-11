@@ -1,3 +1,4 @@
+mod copy;
 mod text;
 
 use std::cmp::Ordering;
@@ -179,6 +180,17 @@ pub async fn fs_create(
 ) -> AppResult<()> {
     let ws = state.get()?;
     blocking(move || create(&ws, &path, directory)).await
+}
+
+/// Copies a workspace file or folder into `folder`; returns the new relative path.
+#[tauri::command]
+pub async fn fs_copy(
+    source: String,
+    folder: String,
+    state: State<'_, WorkspaceState>,
+) -> AppResult<String> {
+    let ws = state.get()?;
+    blocking(move || copy::copy_into(&ws, &source, &folder)).await
 }
 
 /// Shows a workspace file or folder in the OS file manager; the root opens itself.

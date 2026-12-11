@@ -41,10 +41,13 @@ import 'monaco-editor/features/wordPartOperations/register';
 import 'monaco-editor/languages/definitions/register.all';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import type { Theme } from '@/themes/palette';
+import { registerLanguages } from './languages';
 
 globalThis.MonacoEnvironment = {
   getWorker: () => new EditorWorker(),
 };
+
+registerLanguages(monaco);
 
 function strip(hex: string): string {
   return hex.replace('#', '');

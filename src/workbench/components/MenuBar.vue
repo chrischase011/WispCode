@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { Search } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import ContextMenu from '@/components/ui/ContextMenu.vue';
-import KeyChord from '@/components/ui/KeyChord.vue';
 import { commands } from '@/services/commands';
 import { useLayout } from '@/stores/layout';
 import { useSettings } from '@/stores/settings';
@@ -13,7 +11,9 @@ const settings = useSettings();
 
 function toggleState(toggle: MenuToggle): boolean {
   if (toggle === 'sidebar') return layout.sidebarVisible;
-  if (toggle === 'terminal') return layout.panelVisible;
+  if (toggle === 'panel') return layout.panelVisible;
+  if (toggle === 'focus') return layout.focusMode;
+  if (toggle === 'breadcrumbs') return layout.breadcrumbs;
   if (toggle === 'wordWrap') return settings.values['editor.wordWrap'] === 'on';
   return settings.values['editor.minimap'];
 }
@@ -30,7 +30,6 @@ let menuReturn: HTMLElement | null = null;
 
 const openMenu = computed(() => MENUS.find((m) => m.id === open.value?.id) ?? null);
 const items = computed(() => (openMenu.value ? menuItems(openMenu.value, commands, toggleState) : []));
-const paletteChord = computed(() => commands.get('workbench.palette')?.keybinding ?? null);
 
 function button(id: string): HTMLElement | null {
   return bar.value?.querySelector<HTMLElement>(`[data-menu="${id}"]`) ?? null;
@@ -170,18 +169,6 @@ onBeforeUnmount(() => {
     >
       <span class="mnemonic">{{ menu.label.charAt(0) }}</span>{{ menu.label.slice(1) }}
     </button>
-    <button
-      type="button"
-      class="center"
-      tabindex="-1"
-      aria-label="Search commands"
-      @mousedown.prevent
-      @click="commands.execute('workbench.palette')"
-    >
-      <Search :size="13" :stroke-width="1.75" aria-hidden="true" />
-      <span class="hint">Search commands</span>
-      <KeyChord v-if="paletteChord" :chord="paletteChord" class="chord" />
-    </button>
   </nav>
   <ContextMenu
     v-if="open && openMenu"
@@ -199,15 +186,10 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .menubar {
-  position: relative;
   display: flex;
   align-items: center;
   gap: 1px;
-  height: 28px;
   flex: none;
-  padding: 0 var(--space-1);
-  background: var(--ground-rail);
-  border-bottom: 1px solid var(--line);
 }
 
 .entry {
@@ -234,41 +216,6 @@ onBeforeUnmount(() => {
   &:focus-visible {
     outline-offset: -2px;
   }
-}
-
-.center {
-  position: absolute;
-  left: 50%;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: min(380px, 40%);
-  height: 22px;
-  padding: 0 var(--space-2);
-  transform: translateX(-50%);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--ground-side);
-  color: var(--ink-faint);
-  font-size: var(--text-xs);
-  transition: border-color var(--duration) var(--ease-out), color var(--duration) var(--ease-out);
-
-  &:hover {
-    color: var(--ink-muted);
-    border-color: var(--line-strong);
-  }
-}
-
-.hint {
-  flex: 1;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.center .chord {
-  flex: none;
 }
 
 .show-mnemonics .mnemonic {

@@ -8,6 +8,8 @@ export interface QuickPickItem {
   label: string;
   description?: string;
   chord?: string | null;
+  /** Also matched when the label does not match, e.g. a file's full path. */
+  filterText?: string;
 }
 
 const props = defineProps<{
@@ -16,6 +18,8 @@ const props = defineProps<{
   placeholder: string;
   emptyText: string;
   initialId?: string | undefined;
+  /** Most rows shown at once; long lists stay fast to type in. */
+  limit?: number | undefined;
 }>();
 
 const emit = defineEmits<{
@@ -44,9 +48,16 @@ const rows = computed<Row[]>(() => {
   const result: Row[] = [];
   for (const item of props.items) {
     const match = fuzzyMatch(q, item.label);
-    if (match) result.push({ item, positions: match.positions, score: match.score });
+    if (match) {
+      result.push({ item, positions: match.positions, score: match.score });
+      continue;
+    }
+    const fallback = item.filterText === undefined ? null : fuzzyMatch(q, item.filterText);
+    // Ranked below label matches; positions refer to other text, so nothing is highlighted.
+    if (fallback) result.push({ item, positions: [], score: fallback.score - 1000 });
   }
-  return q === '' ? result : result.sort((a, b) => b.score - a.score || a.item.label.localeCompare(b.item.label));
+  const ordered = q === '' ? result : result.sort((a, b) => b.score - a.score || a.item.label.localeCompare(b.item.label));
+  return props.limit === undefined ? ordered : ordered.slice(0, props.limit);
 });
 
 watch(query, () => {

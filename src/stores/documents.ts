@@ -1,9 +1,10 @@
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import type * as Monaco from 'monaco-editor/editor/editor.api';
 import { ipc, IpcError } from '@/services/ipc';
 import { loadMonaco } from '@/features/editor/loader';
 import { baseName } from '@/features/explorer/tree';
+import { addTab, hasTab, MAX_GROUPS, moveTab, othersOf, removeTab, rightOf, setPinned, unpinned, type EditorGroup } from '@/features/editor/groups';
 import { useDialog } from '@/stores/dialog';
 import { useNotices } from '@/stores/notices';
 import { useSettings } from '@/stores/settings';
@@ -33,8 +34,18 @@ interface Backing {
   version: FileVersion;
   savedAltId: number;
   savedBom: boolean;
-  viewState: Monaco.editor.ICodeEditorViewState | null;
+  /** Scroll and cursor state per editor group. */
+  viewStates: Map<number, Monaco.editor.ICodeEditorViewState>;
   listener: Monaco.IDisposable;
+}
+
+/** Where an editor should move its cursor once it shows `path`. */
+export interface RevealRequest {
+  path: string;
+  group: number;
+  line: number;
+  column: number;
+  endColumn?: number;
 }
 
 function message(error: unknown, fallback: string): string {
@@ -42,18 +53,28 @@ function message(error: unknown, fallback: string): string {
 }
 
 export const useDocuments = defineStore('documents', () => {
+  /** Every open document, once, however many groups show it. */
   const docs = ref<OpenDocument[]>([]);
-  const activePath = ref<string | null>(null);
+  const groups = ref<EditorGroup[]>([{ id: 1, tabs: [], active: null, size: 1 }]);
+  const activeGroupId = ref(1);
+  const reveal = shallowRef<RevealRequest | null>(null);
+  let nextGroupId = 2;
   // Monaco models and editor state stay outside Vue reactivity.
   const backing = new Map<string, Backing>();
   const opening = new Map<string, Promise<boolean>>();
   const saving = new Map<string, Promise<boolean>>();
 
+  const activeGroup = computed(() => groups.value.find((g) => g.id === activeGroupId.value) ?? groups.value[0] ?? null);
+  const activePath = computed(() => activeGroup.value?.active ?? null);
   const active = computed(() => docs.value.find((d) => d.path === activePath.value) ?? null);
   const dirtyDocs = computed(() => docs.value.filter((d) => d.dirty));
 
   function find(path: string): OpenDocument | undefined {
     return docs.value.find((d) => d.path === path);
+  }
+
+  function group(id: number = activeGroupId.value): EditorGroup | undefined {
+    return groups.value.find((g) => g.id === id);
   }
 
   function model(path: string): Monaco.editor.ITextModel | null {
@@ -67,14 +88,38 @@ export const useDocuments = defineStore('documents', () => {
     doc.dirty = b.model.getAlternativeVersionId() !== b.savedAltId || doc.bom !== b.savedBom;
   }
 
-  function activate(path: string): void {
-    if (find(path)) activePath.value = path;
+  /** Shows `path` in a group (the active one by default) and makes that group active. */
+  function activate(path: string, groupId: number = activeGroupId.value): void {
+    const target = group(groupId);
+    if (!target || !find(path)) return;
+    addTab(target, path);
+    target.active = path;
+    activeGroupId.value = target.id;
   }
 
-  /** Opens a file in a tab, or focuses its tab if already open. */
-  async function open(path: string, { activate: focus = true } = {}): Promise<boolean> {
+  function focusGroup(groupId: number): void {
+    if (group(groupId)) activeGroupId.value = groupId;
+  }
+
+  /** Adds a loaded document to the registry and to a group. Exposed for tests. */
+  function attach(doc: OpenDocument, groupId: number = activeGroupId.value, focus = true): void {
+    if (!find(doc.path)) docs.value.push(doc);
+    const target = group(groupId) ?? groups.value[0];
+    if (!target) return;
+    addTab(target, doc.path);
+    if (focus || target.active === null) {
+      target.active = doc.path;
+      if (focus) activeGroupId.value = target.id;
+    }
+  }
+
+  /** Opens a file in a tab of the active group, or focuses its tab there. */
+  async function open(path: string, { activate: focus = true, group: groupId = activeGroupId.value } = {}): Promise<boolean> {
     if (find(path)) {
-      if (focus) activate(path);
+      const target = group(groupId);
+      if (target && !hasTab(target, path)) addTab(target, path);
+      if (focus) activate(path, groupId);
+      else if (target && target.active === null) target.active = path;
       return true;
     }
     const inFlight = opening.get(path);
@@ -84,36 +129,41 @@ export const useDocuments = defineStore('documents', () => {
       const notices = useNotices();
       try {
         const [{ monaco }, file] = await Promise.all([loadMonaco(), ipc.readText(path)]);
-        if (find(path)) return true;
+        if (find(path)) {
+          if (focus) activate(path, groupId);
+          return true;
+        }
         const uri = monaco.Uri.from({ scheme: 'file', path: `/${path}` });
         // A model can survive from an earlier session of the same path; replace it.
         monaco.editor.getModel(uri)?.dispose();
         const m = monaco.editor.createModel(file.content, undefined, uri);
         applyModelOptions(m);
-        const doc: OpenDocument = {
-          path,
-          name: baseName(path),
-          languageId: m.getLanguageId(),
-          dirty: false,
-          readonly: file.readonly,
-          bom: file.bom,
-          eol: file.eol,
-          disk: 'synced',
-          saving: false,
-          large: file.version.size > LARGE_FILE_BYTES,
-        };
         backing.set(path, {
           model: m,
           version: file.version,
           savedAltId: m.getAlternativeVersionId(),
           savedBom: file.bom,
-          viewState: null,
+          viewStates: new Map(),
           listener: m.onDidChangeContent(() => {
             refreshDirty(path);
           }),
         });
-        docs.value.push(doc);
-        if (focus || activePath.value === null) activePath.value = path;
+        attach(
+          {
+            path,
+            name: baseName(path),
+            languageId: m.getLanguageId(),
+            dirty: false,
+            readonly: file.readonly,
+            bom: file.bom,
+            eol: file.eol,
+            disk: 'synced',
+            saving: false,
+            large: file.version.size > LARGE_FILE_BYTES,
+          },
+          groupId,
+          focus,
+        );
         return true;
       } catch (error) {
         const reason =
@@ -128,6 +178,23 @@ export const useDocuments = defineStore('documents', () => {
     })();
     opening.set(path, task);
     return task;
+  }
+
+  /** Opens a file and moves the cursor to a line and column, selecting up to `endColumn`. */
+  async function openAt(path: string, line: number, column: number, endColumn?: number): Promise<boolean> {
+    if (!(await open(path))) return false;
+    reveal.value = { path, group: activeGroupId.value, line, column, ...(endColumn === undefined ? {} : { endColumn }) };
+    return true;
+  }
+
+  function setLanguage(path: string, languageId: string): void {
+    const doc = find(path);
+    const b = backing.get(path);
+    if (!doc || !b) return;
+    void loadMonaco().then(({ monaco }) => {
+      monaco.editor.setModelLanguage(b.model, languageId);
+      doc.languageId = b.model.getLanguageId();
+    });
   }
 
   function applyModelOptions(m: Monaco.editor.ITextModel): void {
@@ -278,7 +345,13 @@ export const useDocuments = defineStore('documents', () => {
     }
   }
 
+  function shownElsewhere(path: string, groupId: number): boolean {
+    return groups.value.some((g) => g.id !== groupId && hasTab(g, path));
+  }
+
+  /** Frees a document's model once no group shows it. */
   function dispose(path: string): void {
+    if (groups.value.some((g) => hasTab(g, path))) return;
     const b = backing.get(path);
     if (b) {
       b.listener.dispose();
@@ -286,88 +359,102 @@ export const useDocuments = defineStore('documents', () => {
       backing.delete(path);
     }
     const index = docs.value.findIndex((d) => d.path === path);
-    if (index === -1) return;
-    docs.value.splice(index, 1);
-    if (activePath.value === path) {
-      const next = docs.value[Math.min(index, docs.value.length - 1)];
-      activePath.value = next?.path ?? null;
+    if (index !== -1) docs.value.splice(index, 1);
+  }
+
+  /** Removes an empty group, unless it is the last one. */
+  function dropIfEmpty(target: EditorGroup): void {
+    if (target.tabs.length > 0 || groups.value.length < 2) return;
+    const index = groups.value.indexOf(target);
+    groups.value.splice(index, 1);
+    if (activeGroupId.value === target.id) {
+      activeGroupId.value = (groups.value[Math.max(0, index - 1)] ?? groups.value[0])?.id ?? 1;
     }
   }
 
-  /** Closes a tab, asking first when it has unsaved changes. Returns false if cancelled. */
-  async function close(path: string | null = activePath.value): Promise<boolean> {
-    const doc = path ? find(path) : undefined;
-    if (!doc) return false;
-    if (doc.dirty) {
-      const choice = await useDialog().ask({
-        title: `Save changes to ${doc.name}?`,
-        message: 'Your changes will be lost if you close without saving.',
-        buttons: [
-          { id: 'save', label: 'Save', kind: 'primary' },
-          { id: 'discard', label: "Don't save", kind: 'danger' },
-          { id: 'cancel', label: 'Cancel' },
-        ],
-        cancelId: 'cancel',
-      });
-      if (choice === 'cancel') return false;
-      if (choice === 'save' && !(await save(doc.path))) return false;
+  function detach(paths: readonly string[], target: EditorGroup): void {
+    for (const path of paths) {
+      backing.get(path)?.viewStates.delete(target.id);
+      removeTab(target, path);
     }
-    dispose(doc.path);
-    return true;
+    for (const path of paths) dispose(path);
+    dropIfEmpty(target);
   }
 
   /**
-   * Closes a set of documents, asking once about the unsaved ones among them.
-   * Returns false if the person cancelled or a save failed; in that case nothing
-   * is closed, so no unsaved work is lost.
+   * Asks once about unsaved documents among `paths` that would close for good,
+   * i.e. that no other group in `keep` still shows. Returns false if cancelled or a save failed.
    */
-  async function closeMany(paths: readonly string[]): Promise<boolean> {
-    const targets = docs.value.filter((d) => paths.includes(d.path));
-    const dirty = targets.filter((d) => d.dirty);
-    if (dirty.length > 0) {
-      const names = dirty.map((d) => d.name);
-      const choice = await useDialog().ask({
-        title: dirty.length === 1 ? `Save changes to ${names[0] ?? 'this file'}?` : `Save changes to ${dirty.length} files?`,
-        message: 'Your changes will be lost if you continue without saving.',
-        ...(dirty.length > 1 ? { detail: names.join(', ') } : {}),
-        buttons: [
-          { id: 'save', label: dirty.length === 1 ? 'Save' : 'Save all', kind: 'primary' },
-          { id: 'discard', label: "Don't save", kind: 'danger' },
-          { id: 'cancel', label: 'Cancel' },
-        ],
-        cancelId: 'cancel',
-      });
-      if (choice === 'cancel') return false;
-      if (choice === 'save') {
-        const saved = await Promise.all(dirty.map((d) => save(d.path)));
-        if (!saved.every(Boolean)) return false;
-      }
+  async function confirmClose(paths: readonly string[], isLastView: (path: string) => boolean): Promise<boolean> {
+    const dirty = docs.value.filter((d) => d.dirty && paths.includes(d.path) && isLastView(d.path));
+    if (dirty.length === 0) return true;
+    const names = dirty.map((d) => d.name);
+    const choice = await useDialog().ask({
+      title: dirty.length === 1 ? `Save changes to ${names[0] ?? 'this file'}?` : `Save changes to ${dirty.length} files?`,
+      message: dirty.length === 1 ? 'Your changes will be lost if you close without saving.' : 'Your changes will be lost if you continue without saving.',
+      ...(dirty.length > 1 ? { detail: names.join(', ') } : {}),
+      buttons: [
+        { id: 'save', label: dirty.length === 1 ? 'Save' : 'Save all', kind: 'primary' },
+        { id: 'discard', label: "Don't save", kind: 'danger' },
+        { id: 'cancel', label: 'Cancel' },
+      ],
+      cancelId: 'cancel',
+    });
+    if (choice === 'cancel') return false;
+    if (choice === 'save') {
+      const saved = await Promise.all(dirty.map((d) => save(d.path)));
+      if (!saved.every(Boolean)) return false;
     }
-    for (const doc of targets) dispose(doc.path);
     return true;
   }
 
-  /** Closes every document. Used by "Close All", before switching folders and before the window closes. */
-  async function closeAll(): Promise<boolean> {
-    return closeMany(docs.value.map((d) => d.path));
+  /** Closes tabs in one group. Nothing closes if the person cancels the save prompt. */
+  async function closeTabs(paths: readonly string[], groupId: number = activeGroupId.value): Promise<boolean> {
+    const target = group(groupId);
+    if (!target) return false;
+    const present = paths.filter((p) => hasTab(target, p));
+    if (!(await confirmClose(present, (p) => !shownElsewhere(p, target.id)))) return false;
+    detach(present, target);
+    return true;
   }
 
-  /** Closes every tab except `keep`, which becomes the active tab. */
-  async function closeOthers(keep: string): Promise<boolean> {
-    if (!find(keep)) return false;
-    activePath.value = keep;
-    return closeMany(docs.value.filter((d) => d.path !== keep).map((d) => d.path));
+  /** Closes a tab, asking first when it has unsaved changes. Returns false if cancelled. */
+  async function close(path: string | null = activePath.value, groupId: number = activeGroupId.value): Promise<boolean> {
+    if (!path) return false;
+    return closeTabs([path], groupId);
   }
 
-  /** Closes the tabs after `path` in tab order. */
-  async function closeToRight(path: string): Promise<boolean> {
-    const index = docs.value.findIndex((d) => d.path === path);
-    if (index === -1) return false;
-    const right = docs.value.slice(index + 1).map((d) => d.path);
+  /**
+   * Closes tabs in every group. Pinned tabs stay unless `includePinned`; switching
+   * folders and closing the window close everything.
+   */
+  async function closeAll({ includePinned = true } = {}): Promise<boolean> {
+    const plan = groups.value.map((g) => ({ group: g, paths: includePinned ? g.tabs.map((t) => t.path) : unpinned(g) }));
+    const closing = new Set(plan.flatMap((p) => p.paths));
+    const stays = (path: string) => plan.some((p) => hasTab(p.group, path) && !p.paths.includes(path));
+    if (!(await confirmClose([...closing], (p) => !stays(p)))) return false;
+    for (const { group: g, paths } of plan) detach(paths, g);
+    return true;
+  }
+
+  /** Closes the unpinned tabs other than `keep` in its group; `keep` becomes active. */
+  async function closeOthers(keep: string, groupId: number = activeGroupId.value): Promise<boolean> {
+    const target = group(groupId);
+    if (!target || !hasTab(target, keep)) return false;
+    target.active = keep;
+    return closeTabs(othersOf(target, keep), groupId);
+  }
+
+  /** Closes the unpinned tabs after `path` in its group. */
+  async function closeToRight(path: string, groupId: number = activeGroupId.value): Promise<boolean> {
+    const target = group(groupId);
+    if (!target || !hasTab(target, path)) return false;
+    const right = rightOf(target, path);
     if (right.length === 0) return true;
-    if (activePath.value !== null && right.includes(activePath.value)) activePath.value = path;
-    return closeMany(right);
+    if (target.active !== null && right.includes(target.active)) target.active = path;
+    return closeTabs(right, groupId);
   }
+
 
   /**
    * Compares open files with the disk, e.g. when the window regains focus. Clean
@@ -421,43 +508,123 @@ export const useDocuments = defineStore('documents', () => {
     if (doc) doc.disk = 'synced';
   }
 
-  function saveViewState(path: string, state: Monaco.editor.ICodeEditorViewState | null): void {
-    const b = backing.get(path);
-    if (b) b.viewState = state;
+  function saveViewState(path: string, groupId: number, state: Monaco.editor.ICodeEditorViewState | null): void {
+    const states = backing.get(path)?.viewStates;
+    if (!states) return;
+    if (state) states.set(groupId, state);
+    else states.delete(groupId);
   }
 
-  function viewState(path: string): Monaco.editor.ICodeEditorViewState | null {
-    return backing.get(path)?.viewState ?? null;
+  /** The view state a group last had for `path`, or another group's as a starting point. */
+  function viewState(path: string, groupId: number): Monaco.editor.ICodeEditorViewState | null {
+    const states = backing.get(path)?.viewStates;
+    return states?.get(groupId) ?? states?.values().next().value ?? null;
   }
 
   function cycle(step: 1 | -1): void {
-    const count = docs.value.length;
+    const target = activeGroup.value;
+    if (!target) return;
+    const count = target.tabs.length;
     if (count < 2) return;
-    const index = docs.value.findIndex((d) => d.path === activePath.value);
-    const next = docs.value[(index + step + count) % count];
-    if (next) activePath.value = next.path;
+    const index = target.tabs.findIndex((t) => t.path === target.active);
+    const next = target.tabs[(index + step + count) % count];
+    if (next) target.active = next.path;
   }
 
-  function move(path: string, toIndex: number): void {
-    const from = docs.value.findIndex((d) => d.path === path);
-    if (from === -1) return;
-    const [doc] = docs.value.splice(from, 1);
-    if (doc) docs.value.splice(Math.max(0, Math.min(toIndex, docs.value.length)), 0, doc);
+  function move(path: string, toIndex: number, groupId: number = activeGroupId.value): void {
+    const target = group(groupId);
+    if (target) moveTab(target, path, toIndex);
+  }
+
+  function pin(path: string, pinned: boolean, groupId: number = activeGroupId.value): void {
+    const target = group(groupId);
+    if (target) setPinned(target, path, pinned);
+  }
+
+  function isPinned(path: string, groupId: number = activeGroupId.value): boolean {
+    return group(groupId)?.tabs.find((t) => t.path === path)?.pinned ?? false;
+  }
+
+  /** Moves a tab to another group; the document stays open throughout. */
+  function moveToGroup(path: string, fromId: number, toId: number, index?: number): void {
+    const from = group(fromId);
+    const to = group(toId);
+    if (!from || !to || !hasTab(from, path)) return;
+    if (from === to) {
+      if (index !== undefined) moveTab(from, path, index);
+      return;
+    }
+    const state = backing.get(path)?.viewStates.get(from.id);
+    addTab(to, path, index);
+    if (state) backing.get(path)?.viewStates.set(to.id, state);
+    to.active = path;
+    activeGroupId.value = to.id;
+    removeTab(from, path);
+    backing.get(path)?.viewStates.delete(from.id);
+    dropIfEmpty(from);
+  }
+
+  /** Opens the active document in a new group to the right of the active group. */
+  function split(): number | null {
+    const source = activeGroup.value;
+    const path = source?.active;
+    if (!source || !path || groups.value.length >= MAX_GROUPS) return null;
+    const created: EditorGroup = { id: nextGroupId++, tabs: [{ path, pinned: false }], active: path, size: source.size };
+    const state = backing.get(path)?.viewStates.get(source.id);
+    if (state) backing.get(path)?.viewStates.set(created.id, state);
+    groups.value.splice(groups.value.indexOf(source) + 1, 0, created);
+    activeGroupId.value = created.id;
+    return created.id;
+  }
+
+  /** Recreates groups from a saved session; documents must be opened separately. */
+  function layoutGroups(saved: readonly { pinned: string[]; size: number }[]): number[] {
+    const ids: number[] = [];
+    groups.value = saved.map((s, i) => {
+      const id = i === 0 ? (groups.value[0]?.id ?? nextGroupId++) : nextGroupId++;
+      ids.push(id);
+      return { id, tabs: [], active: null, size: s.size };
+    });
+    if (groups.value.length === 0) groups.value = [{ id: nextGroupId++, tabs: [], active: null, size: 1 }];
+    activeGroupId.value = groups.value[0]?.id ?? 1;
+    return ids;
+  }
+
+  /** Removes groups left empty, e.g. when restored files no longer exist. */
+  function dropEmptyGroups(): void {
+    for (const g of [...groups.value]) dropIfEmpty(g);
+  }
+
+  function setSizes(sizes: ReadonlyMap<number, number>): void {
+    for (const g of groups.value) {
+      const size = sizes.get(g.id);
+      if (size !== undefined && size > 0) g.size = size;
+    }
   }
 
   return {
     docs,
+    groups,
+    activeGroupId,
+    activeGroup,
     activePath,
     active,
     dirtyDocs,
+    reveal,
     find,
+    group,
     model,
     open,
+    openAt,
+    attach,
     activate,
+    focusGroup,
+    setLanguage,
     save,
     saveAll,
     reload,
     close,
+    closeTabs,
     closeAll,
     closeOthers,
     closeToRight,
@@ -470,5 +637,12 @@ export const useDocuments = defineStore('documents', () => {
     applyOptionsToAll,
     cycle,
     move,
+    pin,
+    isPinned,
+    moveToGroup,
+    split,
+    layoutGroups,
+    setSizes,
+    dropEmptyGroups,
   };
 });
