@@ -70,6 +70,15 @@ pub fn find(id: &str) -> Option<(PathBuf, &'static Candidate)> {
         .find_map(|c| locate(&dirs, c.program).map(|p| (p, c)))
 }
 
+/// Any installed program on PATH, using the same rules as language servers.
+pub(crate) fn find_program(program: &str) -> Option<PathBuf> {
+    let path = env::var_os("PATH")?;
+    let dirs: Vec<PathBuf> = env::split_paths(&path)
+        .filter(|dir| dir.is_absolute())
+        .collect();
+    locate(&dirs, program)
+}
+
 fn locate(dirs: &[PathBuf], program: &str) -> Option<PathBuf> {
     dirs.iter().find_map(|dir| executable_in(dir, program))
 }

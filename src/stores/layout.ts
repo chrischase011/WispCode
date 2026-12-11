@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, watch } from 'vue';
 
-export type SidebarView = 'explorer' | 'search' | 'changes' | 'extensions' | 'settings' | 'themeEditor';
+export type SidebarView = 'explorer' | 'search' | 'changes' | 'extensions' | 'assistant' | 'settings' | 'themeEditor';
 export type PanelView = 'terminal' | 'output';
 
 const STORAGE_KEY = 'wisp.layout.v2';
@@ -13,7 +13,7 @@ export const PANEL_MIN = 100;
 export const PANEL_MAX = 900;
 export const PANEL_DEFAULT = 240;
 
-const VIEWS: readonly SidebarView[] = ['explorer', 'search', 'changes', 'extensions', 'settings'];
+const VIEWS: readonly SidebarView[] = ['explorer', 'search', 'changes', 'extensions', 'assistant', 'settings'];
 
 export interface StoredLayout {
   sidebarVisible: boolean;

@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { Blocks, Files, GitCompareArrows, Search, Settings2 } from 'lucide-vue-next';
+import { Blocks, Files, GitCompareArrows, MessagesSquare, Search, Settings2 } from 'lucide-vue-next';
 import { computed, nextTick, ref } from 'vue';
 import WispStroke from '@/components/ui/WispStroke.vue';
 import { commands } from '@/services/commands';
 import { formatChord } from '@/services/keybindings';
 import { useGit } from '@/stores/git';
 import { useLayout, type SidebarView } from '@/stores/layout';
+import { useSettings } from '@/stores/settings';
 
 const layout = useLayout();
 const git = useGit();
+const settings = useSettings();
 const strip = ref<HTMLElement | null>(null);
 
 interface NavItem {
@@ -24,8 +26,9 @@ const items: NavItem[] = [
   { view: 'changes', label: 'Changes', icon: GitCompareArrows, command: 'view.changes' },
   { view: 'extensions', label: 'Extensions', icon: Blocks, command: 'view.extensions' },
 ];
+const assistantItem: NavItem = { view: 'assistant', label: 'Assistant', icon: MessagesSquare, command: 'view.assistant' };
 const settingsItem: NavItem = { view: 'settings', label: 'Settings', icon: Settings2, command: 'view.settings' };
-const all = [...items, settingsItem];
+const all = computed(() => [...items, ...(settings.values['assistant.enabled'] ? [assistantItem] : []), settingsItem]);
 
 const current = computed<SidebarView>(() => (layout.view === 'themeEditor' ? 'settings' : layout.view));
 const changeCount = computed(() => git.repository?.files.length ?? 0);
@@ -36,14 +39,15 @@ function hint(item: NavItem): string {
 }
 
 function onKeyDown(event: KeyboardEvent, index: number): void {
+  const list = all.value;
   let next = index;
-  if (event.key === 'ArrowRight') next = (index + 1) % all.length;
-  else if (event.key === 'ArrowLeft') next = (index - 1 + all.length) % all.length;
+  if (event.key === 'ArrowRight') next = (index + 1) % list.length;
+  else if (event.key === 'ArrowLeft') next = (index - 1 + list.length) % list.length;
   else if (event.key === 'Home') next = 0;
-  else if (event.key === 'End') next = all.length - 1;
+  else if (event.key === 'End') next = list.length - 1;
   else return;
   event.preventDefault();
-  const item = all[next];
+  const item = list[next];
   if (!item) return;
   layout.showView(item.view);
   void nextTick(() => { strip.value?.querySelector<HTMLElement>(`[data-view="${item.view}"]`)?.focus(); });
@@ -68,7 +72,8 @@ function onKeyDown(event: KeyboardEvent, index: number): void {
       @keydown="onKeyDown($event, index)"
     >
       <component :is="item.icon" :size="15" :stroke-width="1.5" aria-hidden="true" />
-      <span class="label" :class="{ 'visually-hidden': item.view === 'settings' }">{{ item.label }}</span>
+      <!-- Only the active view is named, so every view fits the default width. -->
+      <span class="label" :class="{ 'visually-hidden': item.view === 'settings' || current !== item.view }">{{ item.label }}</span>
       <span v-if="item.view === 'changes' && changeCount > 0" class="count">
         {{ changeCount > 999 ? '999+' : changeCount }}<span class="visually-hidden"> changed files</span>
       </span>

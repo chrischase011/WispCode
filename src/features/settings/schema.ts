@@ -32,6 +32,8 @@ export interface Settings {
   'terminal.defaultProfile': string;
   'terminal.fontSize': number;
   'terminal.scrollback': number;
+  'assistant.enabled': boolean;
+  'assistant.provider': 'claude' | 'codex';
 }
 
 export type SettingKey = keyof Settings;
@@ -62,6 +64,8 @@ export const defaults: Settings = {
   'terminal.defaultProfile': '',
   'terminal.fontSize': 13,
   'terminal.scrollback': 5000,
+  'assistant.enabled': true,
+  'assistant.provider': 'claude',
 };
 
 type Validator<T> = (value: unknown) => T | undefined;
@@ -125,6 +129,8 @@ const validators: { [K in SettingKey]: Validator<Settings[K]> } = {
   'terminal.defaultProfile': (value) => (typeof value === 'string' && /^[\w.:-]{0,80}$/.test(value) ? value : undefined),
   'terminal.fontSize': number(8, 40, 1),
   'terminal.scrollback': number(100, 100000, 100),
+  'assistant.enabled': bool,
+  'assistant.provider': oneOf('claude', 'codex'),
 };
 
 export function isSettingKey(key: string): key is SettingKey {

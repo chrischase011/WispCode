@@ -307,6 +307,22 @@ const lightThemes = computed(() => themes.all.filter((t) => t.palette.scheme ===
       </fieldset>
 
       <fieldset class="group">
+        <legend>Assistant</legend>
+        <label class="check">
+          <input
+            type="checkbox"
+            :checked="settings.values['assistant.enabled']"
+            aria-describedby="s-assistant-help"
+            @change="onCheck('assistant.enabled', $event)"
+          />
+          Show the assistant
+        </label>
+        <p id="s-assistant-help" class="help">
+          Chat with Claude or Codex through their command-line tools, if you have them installed and signed in. Nothing is sent until you send a message, and only the files you attach go with it.
+        </p>
+      </fieldset>
+
+      <fieldset class="group">
         <legend>Workspace trust</legend>
         <p class="help">Language servers and assistants run only in trusted folders. Subfolders of a trusted folder are trusted too.</p>
         <ul v-if="workspace.trustedFolders.length" class="trusted" aria-label="Trusted folders">

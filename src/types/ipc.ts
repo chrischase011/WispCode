@@ -78,6 +78,10 @@ export type IpcErrorKind =
   | 'languageServerBusy'
   | 'tooManyLanguageServers'
   | 'invalidExtension'
+  | 'assistantMissing'
+  | 'assistantRestricted'
+  | 'assistantFailed'
+  | 'assistantBusy'
   | 'io'
   | 'internal'
   | 'unavailable'
@@ -161,6 +165,35 @@ export type GitStatus =
   | { state: 'notRepository' }
   | ({ state: 'ready' } & GitRepository)
   | { state: 'failed'; message: string };
+
+export type AssistantProvider = 'claude' | 'codex';
+
+export interface DetectedAssistant {
+  provider: AssistantProvider;
+  /** The program's file name, such as `claude.cmd`. */
+  program: string;
+}
+
+export interface AssistantRequest {
+  provider: AssistantProvider;
+  /** Continues an earlier conversation with the same provider. */
+  session: string | null;
+  prompt: string;
+}
+
+export interface AssistantUsage {
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+}
+
+export type AssistantEvent =
+  | { type: 'session'; id: string }
+  | { type: 'delta'; text: string }
+  | { type: 'message'; text: string }
+  | { type: 'activity'; label: string }
+  | { type: 'done'; usage: AssistantUsage }
+  | { type: 'failed'; message: string };
 
 export interface ExtensionLanguage {
   id: string;

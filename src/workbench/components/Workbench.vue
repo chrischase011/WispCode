@@ -18,6 +18,7 @@ const SettingsPane = defineAsyncComponent(() => import('@/features/settings/comp
 const SearchView = defineAsyncComponent(() => import('@/features/search/components/SearchView.vue'));
 const ChangesView = defineAsyncComponent(() => import('@/features/git/components/ChangesView.vue'));
 const ExtensionsView = defineAsyncComponent(() => import('@/features/extensions/components/ExtensionsView.vue'));
+const AssistantView = defineAsyncComponent(() => import('@/features/assistant/components/AssistantView.vue'));
 const CommandPalette = defineAsyncComponent(() => import('@/features/command-palette/components/CommandPalette.vue'));
 const GoToFile = defineAsyncComponent(() => import('@/features/command-palette/components/GoToFile.vue'));
 const LanguagePicker = defineAsyncComponent(() => import('@/features/editor/components/LanguagePicker.vue'));
@@ -42,6 +43,7 @@ const viewNames: Record<string, string> = {
   search: 'Search',
   changes: 'Changes',
   extensions: 'Extensions',
+  assistant: 'Assistant',
   settings: 'Settings',
   themeEditor: 'Theme editor',
 };
@@ -58,6 +60,7 @@ const viewNames: Record<string, string> = {
           <SearchView v-else-if="layout.view === 'search'" />
           <ChangesView v-else-if="layout.view === 'changes'" />
           <ExtensionsView v-else-if="layout.view === 'extensions'" />
+          <AssistantView v-else-if="layout.view === 'assistant'" />
           <SettingsPane v-else-if="layout.view === 'settings'" />
           <ThemeEditor v-else />
         </div>

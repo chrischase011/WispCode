@@ -1,5 +1,8 @@
 import { invoke, type Channel } from '@tauri-apps/api/core';
 import type {
+  AssistantEvent,
+  AssistantRequest,
+  DetectedAssistant,
   DetectedServer,
   DirListing,
   FileList,
@@ -70,6 +73,10 @@ const KNOWN_KINDS = new Set<string>([
   'languageServerBusy',
   'tooManyLanguageServers',
   'invalidExtension',
+  'assistantMissing',
+  'assistantRestricted',
+  'assistantFailed',
+  'assistantBusy',
   'io',
   'internal',
 ]);
@@ -131,6 +138,11 @@ export const ipc = {
   themesWatch: () => call<boolean>('themes_watch'),
   themesSave: (fileName: string, content: string, createNew: boolean) => call<null>('themes_save', { fileName, content, createNew }),
   themesOpenFolder: () => call<null>('themes_open_folder'),
+
+  assistantDetect: () => call<DetectedAssistant[]>('assistant_detect'),
+  assistantSend: (request: AssistantRequest, onEvent: Channel<AssistantEvent>) => call<number>('assistant_send', { request, onEvent }),
+  assistantCancel: (id: number) => call<null>('assistant_cancel', { id }),
+  assistantCancelAll: () => call<null>('assistant_cancel_all'),
 
   extensionsList: () => call<InstalledExtension[]>('extensions_list'),
   extensionsRead: (id: string, path: string) => call<string>('extensions_read', { id, path }),

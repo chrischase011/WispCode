@@ -4,6 +4,8 @@
 
 mod server;
 mod servers;
+
+pub(crate) use servers::find_program;
 mod transport;
 
 use std::collections::HashMap;

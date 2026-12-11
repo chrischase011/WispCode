@@ -96,6 +96,9 @@ function updateCursor(): void {
   status.line = selection.positionLineNumber;
   status.column = selection.positionColumn;
   status.selected = selection.isEmpty() ? 0 : model.getValueLengthInRange(selection);
+  // A selection ending at column 1 does not include that last line.
+  const last = selection.endColumn === 1 && selection.endLineNumber > selection.startLineNumber ? selection.endLineNumber - 1 : selection.endLineNumber;
+  status.selection = selection.isEmpty() || !groupPath.value ? null : { path: groupPath.value, lines: [selection.startLineNumber, last] };
 }
 
 onMounted(async () => {

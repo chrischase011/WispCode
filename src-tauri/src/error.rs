@@ -60,6 +60,14 @@ pub enum AppError {
     TooManyLanguageServers,
     #[error("{0}")]
     InvalidExtension(String),
+    #[error("That assistant is not installed.")]
+    AssistantMissing,
+    #[error("Assistants run only in trusted folders.")]
+    AssistantRestricted,
+    #[error("The assistant could not be started.")]
+    AssistantFailed,
+    #[error("Too many assistant replies are running. Wait for one to finish.")]
+    AssistantBusy,
     #[error("{0}")]
     GitFailed(String),
     #[error("The search pattern is not valid: {0}")]
@@ -103,6 +111,10 @@ impl AppError {
             Self::LanguageServerBusy => "languageServerBusy",
             Self::TooManyLanguageServers => "tooManyLanguageServers",
             Self::InvalidExtension(_) => "invalidExtension",
+            Self::AssistantMissing => "assistantMissing",
+            Self::AssistantRestricted => "assistantRestricted",
+            Self::AssistantFailed => "assistantFailed",
+            Self::AssistantBusy => "assistantBusy",
             Self::GitFailed(_) => "gitFailed",
             Self::InvalidPattern(_) => "invalidPattern",
             Self::InvalidSettings(_) => "invalidSettings",

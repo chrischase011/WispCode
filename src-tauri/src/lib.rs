@@ -1,3 +1,4 @@
+mod assistant;
 mod clipboard;
 mod error;
 mod extensions;
@@ -14,6 +15,7 @@ mod workspace;
 
 use tauri::Manager;
 
+use assistant::AssistantState;
 use extensions::ExtensionsState;
 use lsp::LspState;
 use search::SearchState;
@@ -40,6 +42,7 @@ pub fn run() {
             app.manage(TerminalState::default());
             app.manage(SearchState::default());
             app.manage(LspState::default());
+            app.manage(AssistantState::new(data_dir.join("assistant")));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -101,6 +104,10 @@ pub fn run() {
             lsp::lsp_send,
             lsp::lsp_stop,
             lsp::lsp_stop_all,
+            assistant::assistant_detect,
+            assistant::assistant_send,
+            assistant::assistant_cancel,
+            assistant::assistant_cancel_all,
         ])
         .build(tauri::generate_context!());
 
@@ -109,6 +116,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 handle.state::<TerminalState>().kill_all();
                 handle.state::<LspState>().stop_all();
+                handle.state::<AssistantState>().stop_all();
             }
         }),
         Err(err) => {

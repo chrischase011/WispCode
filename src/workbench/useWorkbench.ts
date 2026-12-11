@@ -252,12 +252,22 @@ export function useWorkbench() {
     // Shells from before a webview reload have no view left.
     await ipc.terminalKillAll().catch(() => undefined);
     await ipc.lspStopAll().catch(() => undefined);
+    await ipc.assistantCancelAll().catch(() => undefined);
     if (await workspace.restore()) await afterFolderOpened();
     else await workspace.refreshRecent();
   }
 
   /** Call once, from the root component. */
   function installWatchers(): void {
+    // Turning the assistant off closes its view and ends any reply in progress.
+    watch(
+      () => settings.values['assistant.enabled'],
+      (enabled) => {
+        if (enabled) return;
+        if (layout.view === 'assistant') layout.showView('explorer');
+        if (isDesktop()) void ipc.assistantCancelAll().catch(() => undefined);
+      },
+    );
     // Remember open tabs and groups per folder.
     watch(
       () => ({
@@ -391,6 +401,7 @@ export function useWorkbench() {
       commands.register({ id: 'view.explorer', title: 'Show Explorer', category: 'View', keybinding: 'Mod+Shift+E', run: () => { layout.showView('explorer'); requestAnimationFrame(() => document.getElementById('explorer-tree')?.focus()); } }),
       commands.register({ id: 'view.search', title: 'Search in Folder', category: 'View', keybinding: 'Mod+Shift+F', enabled: hasFolder, run: () => { layout.showView('search'); search.focusInput(); } }),
       commands.register({ id: 'search.replaceInFolder', title: 'Replace in Folder', category: 'Search', keybinding: 'Mod+Shift+H', enabled: hasFolder, run: () => { layout.showView('search'); search.openReplace(); } }),
+      commands.register({ id: 'view.assistant', title: 'Show Assistant', category: 'View', keybinding: 'Mod+Shift+A', enabled: () => settings.values['assistant.enabled'], run: () => { layout.showView('assistant'); } }),
       commands.register({ id: 'view.extensions', title: 'Show Extensions', category: 'View', keybinding: 'Mod+Shift+X', run: () => { layout.showView('extensions'); } }),
       commands.register({ id: 'extensions.install', title: 'Install Extension from Folder…', category: 'Extensions', enabled: isDesktop, run: () => extensions.install() }),
       commands.register({ id: 'view.changes', title: 'Show Changes', category: 'View', keybinding: 'Mod+Shift+G', run: () => { layout.showView('changes'); git.refresh(); } }),
