@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ChevronDown, Plus, X } from 'lucide-vue-next';
-import { nextTick, ref } from 'vue';
+import { ChevronDown, PanelBottomClose, Plus, X } from 'lucide-vue-next';
+import { computed, nextTick, ref } from 'vue';
+import ContextMenu, { type MenuItem } from '@/components/ui/ContextMenu.vue';
+import { useSettings } from '@/stores/settings';
 import Sash from '@/components/ui/Sash.vue';
 import WispStroke from '@/components/ui/WispStroke.vue';
 import { PANEL_DEFAULT, PANEL_MAX, PANEL_MIN, useLayout } from '@/stores/layout';
@@ -9,7 +11,30 @@ import TerminalView from './TerminalView.vue';
 
 const terminals = useTerminals();
 const layout = useLayout();
+const settings = useSettings();
 const strip = ref<HTMLElement | null>(null);
+const launcher = ref<{ x: number; y: number } | null>(null);
+
+const SET_DEFAULT = '__set-default';
+const launcherItems = computed<MenuItem[]>(() => {
+  const fallback = terminals.profiles[0]?.id;
+  const defaultId = settings.values['terminal.defaultProfile'] || fallback;
+  const rows: MenuItem[] = terminals.profiles.map((p) => ({ id: p.id, label: p.name, checked: p.id === defaultId }));
+  if (rows.length === 0) rows.push({ id: '__none', label: terminals.profilesLoading ? 'Looking for shells…' : 'No shells found', disabled: true });
+  rows.push({ id: SET_DEFAULT, label: 'Select Default Profile…', separated: true });
+  return rows;
+});
+
+function openLauncher(event: MouseEvent): void {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  launcher.value = { x: rect.right - 220, y: rect.bottom };
+  void terminals.loadProfiles();
+}
+
+function onLaunch(id: string): void {
+  if (id === SET_DEFAULT) layout.profilePicker = 'default';
+  else void terminals.create(id);
+}
 
 function tabId(key: number): string {
   return `terminal-tab-${key}`;
@@ -106,8 +131,19 @@ function onKeyDown(event: KeyboardEvent, index: number): void {
         <button type="button" class="icon-btn" title="New terminal (Ctrl+Shift+`)" aria-label="New terminal" @click="terminals.create()">
           <Plus :size="15" :stroke-width="1.75" aria-hidden="true" />
         </button>
-        <button type="button" class="icon-btn" title="Hide panel (Ctrl+`)" aria-label="Hide terminal panel" @click="layout.panelVisible = false">
+        <button
+          type="button"
+          class="icon-btn"
+          title="Launch a profile or choose the default"
+          aria-label="Terminal profiles"
+          aria-haspopup="menu"
+          :aria-expanded="launcher !== null"
+          @click="openLauncher"
+        >
           <ChevronDown :size="15" :stroke-width="1.75" aria-hidden="true" />
+        </button>
+        <button type="button" class="icon-btn" title="Hide panel (Ctrl+`)" aria-label="Hide terminal panel" @click="layout.panelVisible = false">
+          <PanelBottomClose :size="15" :stroke-width="1.75" aria-hidden="true" />
         </button>
       </div>
     </header>
@@ -125,6 +161,15 @@ function onKeyDown(event: KeyboardEvent, index: number): void {
       </div>
     </div>
   </section>
+  <ContextMenu
+    v-if="launcher"
+    :items="launcherItems"
+    :x="launcher.x"
+    :y="launcher.y"
+    label="Terminal profiles"
+    @select="onLaunch"
+    @close="launcher = null"
+  />
 </template>
 
 <style scoped lang="scss">

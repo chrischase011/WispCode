@@ -26,6 +26,7 @@ export interface Settings {
   'files.insertFinalNewline': boolean;
   'explorer.hiddenNames': string;
   'terminal.shell': string;
+  'terminal.defaultProfile': string;
   'terminal.fontSize': number;
   'terminal.scrollback': number;
 }
@@ -52,6 +53,7 @@ export const defaults: Settings = {
   'files.insertFinalNewline': false,
   'explorer.hiddenNames': '.git, .DS_Store, Thumbs.db',
   'terminal.shell': '',
+  'terminal.defaultProfile': '',
   'terminal.fontSize': 13,
   'terminal.scrollback': 5000,
 };
@@ -111,6 +113,7 @@ const validators: { [K in SettingKey]: Validator<Settings[K]> } = {
   'files.insertFinalNewline': bool,
   'explorer.hiddenNames': text(2000),
   'terminal.shell': (value) => text(500)(value)?.trim(),
+  'terminal.defaultProfile': (value) => (typeof value === 'string' && /^[\w.:-]{0,80}$/.test(value) ? value : undefined),
   'terminal.fontSize': number(8, 40, 1),
   'terminal.scrollback': number(100, 100000, 100),
 };

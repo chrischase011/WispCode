@@ -6,6 +6,7 @@ import { useDialog } from '@/stores/dialog';
 import { useSettings } from '@/stores/settings';
 import { useThemes } from '@/stores/themes';
 import { useWorkspace } from '@/stores/workspace';
+import { useTerminals } from '@/stores/terminals';
 import { DEFAULT_FONT_FAMILY, type SettingKey } from '../schema';
 
 const settings = useSettings();
@@ -13,9 +14,22 @@ const themes = useThemes();
 const dialog = useDialog();
 const workspace = useWorkspace();
 
+const terminals = useTerminals();
+
 onMounted(() => {
   void workspace.refreshTrusted();
+  void terminals.loadProfiles();
 });
+
+const missingProfile = computed(() => {
+  const id = settings.values['terminal.defaultProfile'];
+  return id && !terminals.profilesLoading && !terminals.profiles.some((p) => p.id === id) ? id : null;
+});
+
+function onShellPath(event: Event): void {
+  onText('terminal.shell', event);
+  void terminals.loadProfiles();
+}
 const invalid = ref(new Set<SettingKey>());
 
 function commit(key: SettingKey, value: unknown): void {
@@ -220,19 +234,28 @@ const lightThemes = computed(() => themes.all.filter((t) => t.palette.scheme ===
       <fieldset class="group">
         <legend>Terminal</legend>
         <div class="setting">
-          <label class="label" for="s-shell">Shell</label>
+          <label class="label" for="s-profile">Default terminal</label>
+          <select id="s-profile" class="field" :value="settings.values['terminal.defaultProfile']" @change="onSelect('terminal.defaultProfile', $event)">
+            <option value="">Automatic</option>
+            <option v-for="profile in terminals.profiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
+            <option v-if="missingProfile" :value="missingProfile" disabled>{{ missingProfile }} (not installed)</option>
+          </select>
+          <p class="help">Used by New Terminal. Detected from the shells installed on this computer.</p>
+        </div>
+        <div class="setting">
+          <label class="label" for="s-shell">Custom shell path</label>
           <input
             id="s-shell"
             class="field"
             type="text"
             spellcheck="false"
-            placeholder="Detect automatically"
+            placeholder="For example C:\Tools\nu.exe"
             :value="settings.values['terminal.shell']"
             :aria-invalid="invalid.has('terminal.shell')"
             aria-describedby="s-shell-help"
-            @change="onText('terminal.shell', $event)"
+            @change="onShellPath"
           />
-          <p id="s-shell-help" class="help">Full path to a shell program. Applies to new terminals.</p>
+          <p id="s-shell-help" class="help">Any other shell. Once set, it appears in the list as a profile.</p>
         </div>
         <div class="row">
           <div class="setting">

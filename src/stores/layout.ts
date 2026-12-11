@@ -56,6 +56,8 @@ export const useLayout = defineStore('layout', () => {
   const paletteOpen = ref(false);
   const themePickerOpen = ref(false);
   const recentPickerOpen = ref(false);
+  /** Terminal profile pick list: launch a terminal, or choose the default. */
+  const profilePicker = ref<'launch' | 'default' | null>(null);
 
   watch([sidebarVisible, sidebarWidth, view, panelHeight], () => {
     const value: StoredLayout = {
@@ -104,6 +106,7 @@ export const useLayout = defineStore('layout', () => {
     paletteOpen,
     themePickerOpen,
     recentPickerOpen,
+    profilePicker,
     setSidebarWidth,
     setPanelHeight,
     toggleView,

@@ -93,7 +93,9 @@ export const MENUS: MenuDefinition[] = [
     mnemonic: 'T',
     entries: [
       { command: 'terminal.new' },
-      { command: 'terminal.kill' },
+      { command: 'terminal.newWithProfile' },
+      { command: 'terminal.selectDefault', separated: true },
+      { command: 'terminal.kill', separated: true },
     ],
   },
   {

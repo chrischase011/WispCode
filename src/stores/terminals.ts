@@ -5,7 +5,8 @@ import type { SessionStatus, TerminalSession } from '@/features/terminal/session
 import { useLayout } from '@/stores/layout';
 import { useNotices } from '@/stores/notices';
 import { useSettings } from '@/stores/settings';
-import { IpcError, isDesktop } from '@/services/ipc';
+import { IpcError, ipc, isDesktop } from '@/services/ipc';
+import type { TerminalProfile } from '@/types/ipc';
 
 export interface TerminalTab {
   key: number;
@@ -17,6 +18,8 @@ export interface TerminalTab {
 export const useTerminals = defineStore('terminals', () => {
   const tabs = ref<TerminalTab[]>([]);
   const activeKey = ref<number | null>(null);
+  const profiles = ref<TerminalProfile[]>([]);
+  const profilesLoading = ref(false);
   const sessions = new Map<number, TerminalSession>();
   let nextKey = 1;
 
@@ -52,16 +55,30 @@ export const useTerminals = defineStore('terminals', () => {
     return sessions.get(key);
   }
 
-  /** Adds a terminal tab; the view starts the shell once it is mounted. xterm loads on first use. */
-  async function create(): Promise<number | null> {
+  /** Lists the shells installed on this machine; detection runs in the backend on demand. */
+  async function loadProfiles(): Promise<void> {
+    if (!isDesktop()) return;
+    profilesLoading.value = true;
+    try {
+      profiles.value = await ipc.terminalProfiles(settings.values['terminal.shell'] || null);
+    } catch {
+      profiles.value = [];
+    } finally {
+      profilesLoading.value = false;
+    }
+  }
+
+  /** Adds a terminal tab with `profile`, or the default profile when omitted. xterm loads on first use. */
+  async function create(profile?: string | null): Promise<number | null> {
     if (!isDesktop()) {
       notices.warning('Terminals need the WispCode desktop app.');
       return null;
     }
     const { TerminalSession } = await import('@/features/terminal/session');
     const key = nextKey++;
-    const shell = settings.values['terminal.shell'] || null;
-    const created = new TerminalSession(options(), shell, {
+    const chosen = profile === undefined ? settings.values['terminal.defaultProfile'] || null : profile;
+    const launch = { profile: chosen, customShell: settings.values['terminal.shell'] || null };
+    const created = new TerminalSession(options(), launch, {
       onStatus: (status, detail) => {
         const entry = tab(key);
         if (!entry) return;
@@ -73,7 +90,12 @@ export const useTerminals = defineStore('terminals', () => {
           else created.term.write(`\r\n\x1b[2mProcess exited${detail.code == null ? '' : ` with code ${detail.code}`}.\x1b[0m\r\n`);
         }
         if (status === 'failed') {
-          const message = detail.error instanceof IpcError ? detail.error.message : 'The shell could not start.';
+          const missing = detail.error instanceof IpcError && detail.error.kind === 'shellNotFound' && chosen !== null;
+          const message = missing
+            ? `The terminal profile "${chosen}" is not installed on this computer. Choose another with Terminal › Select Default Profile.`
+            : detail.error instanceof IpcError
+              ? detail.error.message
+              : 'The shell could not start.';
           created.term.write(`\x1b[31m${message}\x1b[0m\r\n`);
           notices.error('The terminal could not start.', { detail: message });
         }
@@ -122,5 +144,5 @@ export const useTerminals = defineStore('terminals', () => {
     if (activeKey.value !== null) activate(activeKey.value);
   }
 
-  return { tabs, activeKey, session, create, activate, close, closeAll, toggle };
+  return { tabs, activeKey, profiles, profilesLoading, loadProfiles, session, create, activate, close, closeAll, toggle };
 });

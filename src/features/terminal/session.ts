@@ -30,7 +30,7 @@ export class TerminalSession {
 
   constructor(
     options: ITerminalOptions,
-    private readonly shell: string | null,
+    private readonly launch: { profile: string | null; customShell: string | null },
     private readonly events: SessionEvents,
   ) {
     this.term = new Terminal({ allowProposedApi: false, ...options });
@@ -59,7 +59,8 @@ export class TerminalSession {
     if (this.spawned) return;
     this.spawned = true;
     try {
-      const info = await ipc.terminalSpawn(this.term.cols, this.term.rows, this.shell, this.output, this.exit);
+      const request = { cols: this.term.cols, rows: this.term.rows, ...this.launch };
+      const info = await ipc.terminalSpawn(request, this.output, this.exit);
       if (this.isDisposed()) {
         void ipc.terminalKill(info.id).catch(() => undefined);
         return;

@@ -15,7 +15,7 @@ const props = defineProps<{
   label: string;
   placeholder: string;
   emptyText: string;
-  initialId?: string;
+  initialId?: string | undefined;
 }>();
 
 const emit = defineEmits<{

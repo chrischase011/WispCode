@@ -255,6 +255,8 @@ export function useWorkbench() {
       commands.register({ id: 'view.explorer', title: 'Show Explorer', category: 'View', keybinding: 'Mod+Shift+E', run: () => { layout.showView('explorer'); requestAnimationFrame(() => document.getElementById('explorer-tree')?.focus()); } }),
       commands.register({ id: 'terminal.toggle', title: 'Toggle Terminal', category: 'Terminal', keybinding: 'Ctrl+`', inTerminal: true, enabled: isDesktop, run: () => terminals.toggle() }),
       commands.register({ id: 'terminal.new', title: 'New Terminal', category: 'Terminal', keybinding: 'Ctrl+Shift+`', inTerminal: true, enabled: isDesktop, run: async () => { await terminals.create(); } }),
+      commands.register({ id: 'terminal.newWithProfile', title: 'New Terminal with Profile…', category: 'Terminal', enabled: isDesktop, run: () => { layout.profilePicker = 'launch'; } }),
+      commands.register({ id: 'terminal.selectDefault', title: 'Select Default Profile…', category: 'Terminal', enabled: isDesktop, run: () => { layout.profilePicker = 'default'; } }),
       commands.register({ id: 'terminal.kill', title: 'Kill Active Terminal', category: 'Terminal', enabled: () => terminals.activeKey !== null, run: () => { if (terminals.activeKey !== null) terminals.close(terminals.activeKey); } }),
       commands.register({ id: 'view.settings', title: 'Open Settings', category: 'Preferences', keybinding: 'Mod+,', run: () => { layout.showView('settings'); } }),
       commands.register({ id: 'explorer.refresh', title: 'Refresh Explorer', category: 'Explorer', enabled: hasFolder, run: () => explorer.refresh() }),

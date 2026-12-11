@@ -7,6 +7,8 @@ import type {
   SettingsLoad,
   TerminalExit,
   TerminalInfo,
+  TerminalProfile,
+  TerminalSpawnRequest,
   TextFile,
   ThemeFileEntry,
   WorkspaceInfo,
@@ -98,8 +100,9 @@ export const ipc = {
   themesSave: (fileName: string, content: string, createNew: boolean) => call<null>('themes_save', { fileName, content, createNew }),
   themesOpenFolder: () => call<null>('themes_open_folder'),
 
-  terminalSpawn: (cols: number, rows: number, shell: string | null, onOutput: Channel<ArrayBuffer>, onExit: Channel<TerminalExit>) =>
-    call<TerminalInfo>('terminal_spawn', { cols, rows, shell, onOutput, onExit }),
+  terminalSpawn: (request: TerminalSpawnRequest, onOutput: Channel<ArrayBuffer>, onExit: Channel<TerminalExit>) =>
+    call<TerminalInfo>('terminal_spawn', { request, onOutput, onExit }),
+  terminalProfiles: (customShell: string | null) => call<TerminalProfile[]>('terminal_profiles', { customShell }),
   terminalWrite: (id: number, data: string) => call<null>('terminal_write', { id, data }),
   terminalResize: (id: number, cols: number, rows: number) => call<null>('terminal_resize', { id, cols, rows }),
   terminalAck: (id: number, bytes: number) => call<null>('terminal_ack', { id, bytes }),

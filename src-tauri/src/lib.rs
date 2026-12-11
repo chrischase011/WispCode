@@ -58,6 +58,7 @@ pub fn run() {
             terminal::terminal_ack,
             terminal::terminal_kill,
             terminal::terminal_kill_all,
+            terminal::terminal_profiles,
         ])
         .build(tauri::generate_context!());
 

@@ -137,6 +137,9 @@ pub fn spawn(
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "WispCode");
+    for (key, value) in &shell.env {
+        cmd.env(key, value);
+    }
 
     let mut child = pair.slave.spawn_command(cmd).map_err(pty_failed)?;
     // The parent must not keep the slave open, or the reader never sees end of output on Unix.
@@ -253,7 +256,7 @@ mod tests {
     #[test]
     fn runs_a_command_and_reports_exit() {
         let registry: Registry = Arc::default();
-        let shell = shell::resolve(None).unwrap();
+        let shell = shell::resolve(None, None).unwrap();
         let (out, sink) = collect();
         let (exit_tx, exit_rx) = mpsc::channel();
         let dir = tempfile::tempdir().unwrap();
@@ -301,7 +304,7 @@ mod tests {
     #[test]
     fn kill_ends_the_session() {
         let registry: Registry = Arc::default();
-        let shell = shell::resolve(None).unwrap();
+        let shell = shell::resolve(None, None).unwrap();
         let (_out, sink) = collect();
         let (exit_tx, exit_rx) = mpsc::channel();
         let dir = tempfile::tempdir().unwrap();

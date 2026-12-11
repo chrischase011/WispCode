@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::State;
 
@@ -49,6 +49,7 @@ impl TerminalState {
 pub struct TerminalInfo {
     id: u32,
     shell: String,
+    profile: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -64,11 +65,20 @@ fn home_dir() -> Option<PathBuf> {
         .filter(|p| p.is_dir())
 }
 
-#[tauri::command]
-pub async fn terminal_spawn(
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpawnRequest {
     cols: u16,
     rows: u16,
-    shell: Option<String>,
+    /// A profile id from `terminal_profiles`; empty means the first detected shell.
+    profile: Option<String>,
+    /// The `terminal.shell` setting, used only by the `custom` profile.
+    custom_shell: Option<String>,
+}
+
+#[tauri::command]
+pub async fn terminal_spawn(
+    request: SpawnRequest,
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<TerminalExit>,
     terminals: State<'_, TerminalState>,
@@ -90,12 +100,12 @@ pub async fn terminal_spawn(
     let id = terminals.next_id.fetch_add(1, Ordering::Relaxed) + 1;
     let registry = Arc::clone(&terminals.sessions);
     blocking(move || {
-        let shell = shell::resolve(shell.as_deref())?;
+        let shell = shell::resolve(request.profile.as_deref(), request.custom_shell.as_deref())?;
         session::spawn(
             id,
             &shell,
             &cwd,
-            session::size(cols, rows),
+            session::size(request.cols, request.rows),
             registry,
             move |bytes| on_output.send(InvokeResponseBody::Raw(bytes)).is_ok(),
             move |code| {
@@ -105,6 +115,7 @@ pub async fn terminal_spawn(
         Ok(TerminalInfo {
             id,
             shell: shell.name,
+            profile: shell.id,
         })
     })
     .await
@@ -157,4 +168,16 @@ pub fn terminal_kill(id: u32, terminals: State<'_, TerminalState>) -> AppResult<
 #[tauri::command]
 pub fn terminal_kill_all(terminals: State<'_, TerminalState>) {
     terminals.kill_all();
+}
+
+/// Shells this machine can start, preferred first.
+#[tauri::command]
+pub async fn terminal_profiles(custom_shell: Option<String>) -> AppResult<Vec<shell::ProfileInfo>> {
+    blocking(move || {
+        Ok(shell::available(custom_shell.as_deref())
+            .iter()
+            .map(shell::ProfileInfo::from)
+            .collect())
+    })
+    .await
 }

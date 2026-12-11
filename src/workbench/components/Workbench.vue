@@ -19,6 +19,7 @@ const CommandPalette = defineAsyncComponent(() => import('@/features/command-pal
 const ThemeEditor = defineAsyncComponent(() => import('@/features/themes/components/ThemeEditor.vue'));
 const ThemePicker = defineAsyncComponent(() => import('@/features/themes/components/ThemePicker.vue'));
 const PromptInput = defineAsyncComponent(() => import('./PromptInput.vue'));
+const ProfilePicker = defineAsyncComponent(() => import('@/features/terminal/components/ProfilePicker.vue'));
 const RecentPicker = defineAsyncComponent(() => import('./RecentPicker.vue'));
 const TerminalPanel = defineAsyncComponent(() => import('@/features/terminal/components/TerminalPanel.vue'));
 
@@ -61,6 +62,7 @@ const prompt = usePrompt();
     <CommandPalette v-if="layout.paletteOpen" />
     <ThemePicker v-if="layout.themePickerOpen" />
     <RecentPicker v-if="layout.recentPickerOpen" />
+    <ProfilePicker v-if="layout.profilePicker" :key="layout.profilePicker" />
     <PromptInput v-if="prompt.current" :key="prompt.current.label" />
     <ConfirmDialog />
     <NoticeStack />

@@ -78,6 +78,21 @@ export interface ThemeFileEntry {
 export interface TerminalInfo {
   id: number;
   shell: string;
+  profile: string;
+}
+
+export interface TerminalProfile {
+  id: string;
+  name: string;
+  path: string;
+}
+
+export interface TerminalSpawnRequest {
+  cols: number;
+  rows: number;
+  /** A profile id; null starts the first detected shell. */
+  profile: string | null;
+  customShell: string | null;
 }
 
 export interface TerminalExit {

@@ -2,10 +2,13 @@ import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionEvents } from '@/features/terminal/session';
 import { useLayout } from '@/stores/layout';
+import { useSettings } from '@/stores/settings';
 import { useTerminals } from '@/stores/terminals';
 
 const desktop = vi.hoisted(() => ({ value: true }));
-const created = vi.hoisted(() => [] as { events: SessionEvents; dispose: () => void; write: (text: string) => void }[]);
+const created = vi.hoisted(
+  () => [] as { events: SessionEvents; launch: { profile: string | null }; dispose: () => void; write: (text: string) => void }[],
+);
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 vi.mock('@/services/ipc', () => ({ ipc: {}, IpcError: class extends Error {}, isDesktop: () => desktop.value }));
@@ -15,9 +18,9 @@ vi.mock('@/features/terminal/session', () => ({
     dispose = vi.fn();
     setOptions = vi.fn();
     focus = vi.fn();
-    constructor(_options: unknown, _shell: string | null, events: SessionEvents) {
+    constructor(_options: unknown, launch: { profile: string | null }, events: SessionEvents) {
       this.term = { write: vi.fn() };
-      created.push({ events, dispose: this.dispose, write: this.term.write });
+      created.push({ events, launch, dispose: this.dispose, write: this.term.write });
     }
   },
 }));
@@ -72,6 +75,15 @@ describe('terminals store', () => {
     terminals.closeAll();
     expect(terminals.tabs).toEqual([]);
     expect(layout.panelVisible).toBe(false);
+  });
+
+  it('starts the default profile unless one is given', async () => {
+    const terminals = useTerminals();
+    await terminals.create();
+    useSettings().update('terminal.defaultProfile', 'git-bash');
+    await terminals.create();
+    await terminals.create('cmd');
+    expect(created.map((c) => c.launch.profile)).toEqual([null, 'git-bash', 'cmd']);
   });
 
   it('does nothing outside the desktop app', async () => {
