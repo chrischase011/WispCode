@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { CaseSensitive, ChevronRight, CircleAlert, ListFilter, LoaderCircle, Regex, WholeWord, X } from 'lucide-vue-next';
+import { CaseSensitive, ChevronRight, CircleAlert, ListFilter, LoaderCircle, Regex, Replace, ReplaceAll, WholeWord, X } from 'lucide-vue-next';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { baseName, parentPath } from '@/features/explorer/tree';
+import { isMac } from '@/services/keybindings';
+import { useDialog } from '@/stores/dialog';
 import { useDocuments } from '@/stores/documents';
 import { useSearch } from '@/stores/search';
 import { useWorkspace } from '@/stores/workspace';
@@ -10,8 +12,11 @@ import type { FileMatches, LineMatch } from '@/types/ipc';
 const search = useSearch();
 const documents = useDocuments();
 const workspace = useWorkspace();
+const dialog = useDialog();
 
 const input = ref<HTMLInputElement | null>(null);
+const replaceInput = ref<HTMLInputElement | null>(null);
+const replaceAllChord = isMac ? '⌘⌥Enter' : 'Ctrl+Alt+Enter';
 const viewport = ref<HTMLElement | null>(null);
 const scrollTop = ref(0);
 const viewportHeight = ref(400);
@@ -53,14 +58,22 @@ const status = computed(() => {
   return search.running ? `${text}, searching…` : text;
 });
 
-function segments(match: LineMatch): { text: string; hit: boolean }[] {
-  const out: { text: string; hit: boolean }[] = [];
+interface Segment {
+  text: string;
+  hit: boolean;
+  /** What the hit becomes, when replace is open. */
+  replacement?: string;
+}
+
+function segments(match: LineMatch): Segment[] {
+  const out: Segment[] = [];
   let at = 0;
-  for (const [start, end] of match.ranges) {
+  match.ranges.forEach(([start, end], i) => {
     if (start > at) out.push({ text: match.preview.slice(at, start), hit: false });
-    out.push({ text: match.preview.slice(start, end), hit: true });
+    const replacement = match.replacements?.[i];
+    out.push({ text: match.preview.slice(start, end), hit: true, ...(replacement === undefined ? {} : { replacement }) });
     at = end;
-  }
+  });
   if (at < match.preview.length) out.push({ text: match.preview.slice(at), hit: false });
   return out;
 }
@@ -79,6 +92,44 @@ function openRow(row: Row, focusEditor: boolean): void {
   void documents.openAt(row.file.path, row.match.line, row.match.column, row.match.column + length).then(() => {
     if (!focusEditor) viewport.value?.focus();
   });
+}
+
+function dismissRow(row: Row): void {
+  if (row.type === 'file') search.dismiss(row.file.path);
+  else search.dismissLine(row.file.path, row.match.line);
+}
+
+function replaceRow(row: Row): void {
+  const scope = row.type === 'file' ? row.file : { ...row.file, matches: [row.match] };
+  void search.replace([scope]);
+}
+
+async function replaceAll(): Promise<void> {
+  if (!search.canReplace) return;
+  const files = search.results.length;
+  const matches = search.matchCount;
+  const target = search.replacement === '' ? 'nothing (delete them)' : `“${search.replacement}”`;
+  const choice = await dialog.ask({
+    title: `Replace ${matches.toLocaleString()} ${matches === 1 ? 'match' : 'matches'} in ${files.toLocaleString()} ${files === 1 ? 'file' : 'files'}?`,
+    message: `Each shown match is replaced with ${target}. Files that are not open are written directly, so the editor cannot undo the change.`,
+    detail: 'Open files with unsaved edits are skipped. Remove a file or line from the results to leave it as it is.',
+    buttons: [
+      { id: 'replace', label: 'Replace All', kind: 'danger' },
+      { id: 'cancel', label: 'Cancel' },
+    ],
+    cancelId: 'cancel',
+  });
+  if (choice === 'replace') await search.replace();
+}
+
+function onReplaceKey(event: KeyboardEvent): void {
+  if (event.key === 'Enter' && event.altKey && (isMac ? event.metaKey : event.ctrlKey)) {
+    event.preventDefault();
+    void replaceAll();
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    void search.run();
+  }
 }
 
 function ensureVisible(index: number): void {
@@ -101,6 +152,7 @@ function onKeyDown(event: KeyboardEvent): void {
   else if (event.key === ' ' && current) openRow(current, false);
   else if (event.key === 'ArrowLeft' && current?.type === 'file' && !search.collapsed.has(current.file.path)) search.toggleCollapsed(current.file.path);
   else if (event.key === 'ArrowRight' && current?.type === 'file' && search.collapsed.has(current.file.path)) search.toggleCollapsed(current.file.path);
+  else if (event.key === 'Delete' && current) dismissRow(current);
   else return;
   event.preventDefault();
   ensureVisible(activeIndex.value);
@@ -128,6 +180,12 @@ function focusInput(): void {
 }
 
 watch(() => search.focusRequest, focusInput);
+watch(() => search.replaceFocusRequest, () => {
+  void nextTick(() => {
+    replaceInput.value?.focus();
+    replaceInput.value?.select();
+  });
+});
 watch(rows, (list) => { if (activeIndex.value >= list.length) activeIndex.value = list.length - 1; });
 
 onMounted(() => {
@@ -149,6 +207,16 @@ onBeforeUnmount(() => {
   <section class="pane" aria-labelledby="search-heading">
     <header class="pane-header">
       <h2 id="search-heading" class="title">Search</h2>
+      <button
+        type="button"
+        class="icon-btn"
+        :aria-pressed="search.replaceOpen"
+        title="Replace in files"
+        aria-label="Show replace"
+        @click="search.replaceOpen ? (search.replaceOpen = false) : search.openReplace()"
+      >
+        <Replace :size="14" :stroke-width="1.75" aria-hidden="true" />
+      </button>
       <button
         type="button"
         class="icon-btn"
@@ -189,6 +257,31 @@ onBeforeUnmount(() => {
               <Regex :size="15" :stroke-width="1.75" aria-hidden="true" />
             </button>
           </div>
+        </div>
+        <div v-if="search.replaceOpen" class="replace">
+          <input
+            ref="replaceInput"
+            v-model="search.replacement"
+            class="field"
+            type="text"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="Replace"
+            aria-label="Replace with"
+            :title="search.regex ? 'Use $1 or ${name} for groups, $$ for a dollar sign' : undefined"
+            @keydown="onReplaceKey"
+          />
+          <button
+            type="button"
+            class="icon-btn"
+            :disabled="!search.canReplace"
+            :title="`Replace all (${replaceAllChord})`"
+            aria-label="Replace all"
+            @click="replaceAll"
+          >
+            <LoaderCircle v-if="search.replacing" class="spin" :size="14" :stroke-width="1.75" aria-hidden="true" />
+            <ReplaceAll v-else :size="14" :stroke-width="1.75" aria-hidden="true" />
+          </button>
         </div>
         <template v-if="search.showFilters">
           <label class="filter">
@@ -241,7 +334,10 @@ onBeforeUnmount(() => {
               <span class="name">{{ baseName(row.file.path) }}</span>
               <span class="folder">{{ parentPath(row.file.path) }}</span>
               <span class="count">{{ row.file.matches.length }}</span>
-              <button type="button" class="dismiss" tabindex="-1" aria-label="Remove from results" title="Remove from results" @click.stop="search.dismiss(row.file.path)">
+              <button v-if="search.replaceOpen" type="button" class="row-btn" tabindex="-1" aria-label="Replace in this file" title="Replace in this file" :disabled="!search.canReplace" @click.stop="replaceRow(row)">
+                <ReplaceAll :size="12" :stroke-width="1.75" aria-hidden="true" />
+              </button>
+              <button type="button" class="row-btn" tabindex="-1" aria-label="Remove from results" title="Remove from results (Delete)" @click.stop="dismissRow(row)">
                 <X :size="12" :stroke-width="1.75" aria-hidden="true" />
               </button>
             </div>
@@ -257,7 +353,13 @@ onBeforeUnmount(() => {
               @click="activeIndex = index; openRow(row, true)"
             >
               <span class="line">{{ row.match.line }}</span>
-              <span class="preview"><template v-for="(part, i) in segments(row.match)" :key="i"><mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></span>
+              <span class="preview"><template v-for="(part, i) in segments(row.match)" :key="i"><template v-if="part.hit && part.replacement !== undefined"><del>{{ part.text }}</del><ins v-if="part.replacement">{{ part.replacement }}</ins></template><mark v-else-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></span>
+              <button v-if="search.replaceOpen" type="button" class="row-btn" tabindex="-1" aria-label="Replace this line" title="Replace this line" :disabled="!search.canReplace" @click.stop="replaceRow(row)">
+                <Replace :size="12" :stroke-width="1.75" aria-hidden="true" />
+              </button>
+              <button type="button" class="row-btn" tabindex="-1" aria-label="Remove from results" title="Remove from results (Delete)" @click.stop="dismissRow(row)">
+                <X :size="12" :stroke-width="1.75" aria-hidden="true" />
+              </button>
             </div>
           </template>
         </div>
@@ -346,6 +448,17 @@ onBeforeUnmount(() => {
     color: var(--ink);
     border-color: var(--ember);
     background: var(--ember-wash);
+  }
+}
+
+.replace {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+
+  .field {
+    flex: 1;
+    min-width: 0;
   }
 }
 
@@ -467,8 +580,9 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.dismiss {
+.row-btn {
   display: none;
+  flex: none;
   place-items: center;
   width: 18px;
   height: 18px;
@@ -478,14 +592,23 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--ink-muted);
 
-  &:hover {
+  &:hover:not(:disabled) {
     color: var(--ink);
     background: var(--ground-active);
   }
+
+  &:disabled {
+    opacity: 0.4;
+  }
 }
 
-.file-row:hover .dismiss {
+.row:hover .row-btn,
+.row.is-active .row-btn {
   display: grid;
+}
+
+.match-row .row-btn:first-of-type {
+  margin-left: auto;
 }
 
 .match-row {
@@ -503,6 +626,7 @@ onBeforeUnmount(() => {
 }
 
 .preview {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   color: var(--ink-muted);
@@ -513,6 +637,19 @@ mark {
   border-radius: 0;
   background: var(--selection);
   color: var(--ink);
+}
+
+del {
+  background: color-mix(in srgb, var(--rose) 22%, transparent);
+  color: var(--ink);
+  text-decoration: line-through;
+  text-decoration-color: var(--rose);
+}
+
+ins {
+  background: color-mix(in srgb, var(--sage) 24%, transparent);
+  color: var(--ink);
+  text-decoration: none;
 }
 
 .spin {

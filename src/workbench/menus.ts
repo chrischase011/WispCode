@@ -56,6 +56,8 @@ export const MENUS: MenuDefinition[] = [
       { command: 'edit.paste', chord: 'Mod+V' },
       { command: 'edit.find', chord: 'Mod+F', separated: true },
       { command: 'edit.replace', chord: isMac ? 'Mod+Alt+F' : 'Mod+H' },
+      { command: 'view.search', label: 'Find in Folder' },
+      { command: 'search.replaceInFolder', label: 'Replace in Folder' },
       { command: 'edit.toggleComment', chord: 'Mod+/', separated: true },
       { command: 'edit.selectAll', chord: 'Mod+A' },
     ],

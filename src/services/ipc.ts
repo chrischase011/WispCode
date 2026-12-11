@@ -12,6 +12,8 @@ import type {
   LspStarted,
   RecentWorkspace,
   ResolvedPath,
+  ReplaceSummary,
+  ReplaceTarget,
   SearchRequest,
   SearchSummary,
   SettingsLoad,
@@ -156,6 +158,7 @@ export const ipc = {
   gitShow: (path: string, revision: 'head' | 'index') => call<string | null>('git_show', { path, revision }),
   searchText: (request: SearchRequest, onBatch: Channel<FileMatches[]>) => call<SearchSummary>('search_text', { request, onBatch }),
   searchCancel: () => call<null>('search_cancel'),
+  searchReplace: (request: SearchRequest, targets: ReplaceTarget[]) => call<ReplaceSummary>('search_replace', { request, targets }),
   searchFiles: () => call<FileList>('search_files'),
 
   clipboardReadText: () => call<string>('clipboard_read_text'),

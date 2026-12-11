@@ -169,6 +169,8 @@ export interface SearchRequest {
   /** Comma-separated globs. */
   include: string;
   exclude: string;
+  /** Asks for each match's replacement too. In regex mode `$1` and `${name}` insert groups. */
+  replacement?: string;
 }
 
 export interface LineMatch {
@@ -177,11 +179,30 @@ export interface LineMatch {
   /** Highlight ranges in `preview`, in UTF-16 code units. */
   ranges: [number, number][];
   column: number;
+  /** The replacement for each range, present when the search asked for one. */
+  replacements?: string[];
 }
 
 export interface FileMatches {
   path: string;
+  /** The file as searched; a replace skips the file if it changed since. */
+  version: FileVersion;
   matches: LineMatch[];
+}
+
+export interface ReplaceTarget {
+  path: string;
+  version: FileVersion;
+  /** 1-based lines whose matches are replaced. */
+  lines: number[];
+}
+
+export type ReplaceSkipReason = 'changed' | 'readOnly' | 'notText' | 'failed';
+
+export interface ReplaceSummary {
+  files: number;
+  replacements: number;
+  skipped: { path: string; reason: ReplaceSkipReason }[];
 }
 
 export interface SearchSummary {

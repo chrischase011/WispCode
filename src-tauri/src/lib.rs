@@ -56,6 +56,7 @@ pub fn run() {
             git::ops::git_show,
             search::search_text,
             search::search_cancel,
+            search::search_replace,
             search::search_files,
             filesystem::fs_list_dir,
             filesystem::fs_read_text,

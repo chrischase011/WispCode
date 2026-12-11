@@ -13,6 +13,7 @@ use crate::error::{blocking, AppError, AppResult};
 use crate::fsutil::{is_portable_name, show_in_file_manager};
 use crate::workspace::{Workspace, WorkspaceState};
 
+pub(crate) use text::write_text;
 pub use text::{FileVersion, TextFile};
 
 /// Binary reads (PDFs, images) stop here; larger files are refused rather than streamed.
