@@ -15,11 +15,39 @@ export const LARGE_FILE_BYTES = 2 * 1024 * 1024;
 
 export type DiskState = 'synced' | 'changed' | 'deleted';
 
-/** How a document is shown: text in Monaco, or a read-only PDF view. */
-export type DocumentKind = 'text' | 'pdf';
+/** How a document is shown: text in Monaco, a read-only PDF view, or a Git diff. */
+export type DocumentKind = 'text' | 'pdf' | 'diff';
 
 export function documentKind(path: string): DocumentKind {
+  if (diffTarget(path)) return 'diff';
   return /\.pdf$/i.test(path) ? 'pdf' : 'text';
+}
+
+const DIFF_PREFIX = 'diff:';
+
+/** A diff tab compares a file with its staged text (`working`) or its staged text with HEAD. */
+export interface DiffTarget {
+  path: string;
+  staged: boolean;
+}
+
+export function diffKey(path: string, staged: boolean): string {
+  return `${DIFF_PREFIX}${staged ? 'staged' : 'working'}/${path}`;
+}
+
+export function diffTarget(key: string): DiffTarget | null {
+  if (!key.startsWith(DIFF_PREFIX)) return null;
+  const rest = key.slice(DIFF_PREFIX.length);
+  const slash = rest.indexOf('/');
+  const side = rest.slice(0, slash);
+  const path = rest.slice(slash + 1);
+  if (slash < 0 || !path || (side !== 'staged' && side !== 'working')) return null;
+  return { path, staged: side === 'staged' };
+}
+
+/** The workspace file a document shows: itself, or the file a diff tab compares. */
+export function filePathOf(key: string): string {
+  return diffTarget(key)?.path ?? key;
 }
 
 export interface OpenDocument {
@@ -131,6 +159,16 @@ export const useDocuments = defineStore('documents', () => {
       if (target && !hasTab(target, path)) addTab(target, path);
       if (focus) activate(path, groupId);
       else if (target && target.active === null) target.active = path;
+      return true;
+    }
+    const diff = diffTarget(path);
+    if (diff) {
+      // Diff tabs have no backing model of their own; DiffView builds both sides.
+      attach(
+        { path, name: `${baseName(diff.path)} (${diff.staged ? 'Staged' : 'Changes'})`, kind: 'diff', languageId: 'diff', dirty: false, readonly: true, bom: false, eol: 'lf', disk: 'synced', saving: false, large: false },
+        groupId,
+        focus,
+      );
       return true;
     }
     if (documentKind(path) === 'pdf') {

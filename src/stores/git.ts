@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 import { decorations, type Change } from '@/features/git/status';
 import { ipc, isDesktop } from '@/services/ipc';
+import { useNotices } from '@/stores/notices';
 import { useOutput } from '@/stores/output';
 import type { GitStatus } from '@/types/ipc';
 
@@ -11,6 +12,10 @@ const REFRESH_DELAY_MS = 300;
 export const useGit = defineStore('git', () => {
   const status = shallowRef<GitStatus | null>(null);
   const loading = ref(false);
+  /** A stage, unstage, discard or commit in progress. */
+  const busy = ref(false);
+  /** Bumped after every status read, so views showing staged text can reload it. */
+  const revision = ref(0);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
   let requests = 0;
@@ -40,6 +45,7 @@ export const useGit = defineStore('git', () => {
       if (ticket !== generation) return;
       if (next.state === 'failed' && status.value?.state !== 'failed') useOutput().error('Git', next.message);
       status.value = next;
+      revision.value++;
     } catch (error) {
       if (ticket !== generation) return;
       status.value = null;
@@ -77,6 +83,36 @@ export const useGit = defineStore('git', () => {
     }, REFRESH_DELAY_MS);
   }
 
+  /** Runs a Git action, reports a failure, and re-reads status either way. */
+  async function act(label: string, action: () => Promise<unknown>): Promise<boolean> {
+    busy.value = true;
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      useOutput().error('Git', `${label}: ${message}`);
+      useNotices().error(`${label} failed. ${message}`);
+      return false;
+    } finally {
+      busy.value = false;
+      await refreshNow();
+    }
+  }
+
+  const stage = (paths: string[]) => act('Staging', () => ipc.gitStage(paths));
+  const unstage = (paths: string[]) => act('Unstaging', () => ipc.gitUnstage(paths));
+  const discard = (paths: string[]) => act('Discarding changes', () => ipc.gitDiscard(paths));
+
+  async function commit(message: string, amend = false): Promise<string | null> {
+    const result: { id: string | null } = { id: null };
+    const ok = await act('Commit', async () => {
+      result.id = await ipc.gitCommit(message, amend);
+    });
+    if (ok && result.id) useOutput().info('Git', `Committed ${result.id}.`);
+    return ok ? result.id : null;
+  }
+
   function reset(): void {
     generation++;
     if (timer) clearTimeout(timer);
@@ -84,5 +120,5 @@ export const useGit = defineStore('git', () => {
     status.value = null;
   }
 
-  return { status, loading, repository, branchLabel, changeFor, refresh, refreshNow, reset };
+  return { status, loading, busy, revision, repository, branchLabel, changeFor, refresh, refreshNow, reset, stage, unstage, discard, commit };
 });

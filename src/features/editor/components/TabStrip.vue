@@ -5,7 +5,7 @@ import ContextMenu, { type MenuItem } from '@/components/ui/ContextMenu.vue';
 import WispStroke from '@/components/ui/WispStroke.vue';
 import { commands } from '@/services/commands';
 import { formatChord } from '@/services/keybindings';
-import { useDocuments, type OpenDocument } from '@/stores/documents';
+import { filePathOf, useDocuments, type OpenDocument } from '@/stores/documents';
 import { useExplorer } from '@/stores/explorer';
 import { useLayout } from '@/stores/layout';
 import { parentPath } from '@/features/explorer/tree';
@@ -159,7 +159,7 @@ async function onMenuSelect(id: string): Promise<void> {
   } else if (id.startsWith('moveTo:')) documents.moveToGroup(target, props.groupId, Number(id.slice(7)));
   else if (id === 'reveal') {
     layout.showView('explorer');
-    await explorer.reveal(target);
+    await explorer.reveal(filePathOf(target));
   }
   const active = tabs.value.findIndex((t) => isActive(t.doc.path));
   if (active !== -1 && document.activeElement === document.body) focusTab(active);

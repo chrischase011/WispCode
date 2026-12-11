@@ -3,7 +3,7 @@
 //! Git can run programs named in a repository's own config (`core.fsmonitor`,
 //! clean filters), so it only runs in trusted folders, with fsmonitor forced off.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -58,6 +58,8 @@ pub enum GitStatus {
     },
 }
 
+pub mod ops;
+
 enum RunError {
     Missing,
     TimedOut,
@@ -65,6 +67,17 @@ enum RunError {
 }
 
 fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, RunError> {
+    run_with(root, args, None, TIMEOUT)
+}
+
+/// Runs git with optional standard input. Pathspecs are always literal, so a path
+/// such as `:(top)x` or `*.rs` names only that file.
+fn run_with(
+    root: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+    timeout: Duration,
+) -> Result<Vec<u8>, RunError> {
     let mut command = Command::new("git");
     command
         .args([
@@ -78,7 +91,12 @@ fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, RunError> {
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(Stdio::null())
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
@@ -96,6 +114,13 @@ fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, RunError> {
         let _ = child.wait();
         return Err(RunError::Exit("git could not be started.".into()));
     };
+    if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {
+        let bytes = bytes.to_vec();
+        // Written on its own thread so a full pipe cannot block the output readers.
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&bytes);
+        });
+    }
     let out = std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = stdout.by_ref().take(MAX_OUTPUT).read_to_end(&mut buf);
@@ -113,7 +138,7 @@ fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, RunError> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() < TIMEOUT => {
+            Ok(None) if started.elapsed() < timeout => {
                 std::thread::sleep(Duration::from_millis(10))
             }
             _ => {

@@ -71,6 +71,7 @@ export type IpcErrorKind =
   | 'copyIntoItself'
   | 'tooManyEntries'
   | 'restricted'
+  | 'gitFailed'
   | 'languageServerMissing'
   | 'languageServerFailed'
   | 'languageServerClosed'

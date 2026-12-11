@@ -59,6 +59,7 @@ const KNOWN_KINDS = new Set<string>([
   'copyIntoItself',
   'tooManyEntries',
   'restricted',
+  'gitFailed',
   'languageServerMissing',
   'languageServerFailed',
   'languageServerClosed',
@@ -147,6 +148,12 @@ export const ipc = {
   lspStopAll: () => call<null>('lsp_stop_all'),
 
   gitStatus: () => call<GitStatus>('git_status'),
+  gitStage: (paths: string[]) => call<null>('git_stage', { paths }),
+  gitUnstage: (paths: string[]) => call<null>('git_unstage', { paths }),
+  gitDiscard: (paths: string[]) => call<null>('git_discard', { paths }),
+  gitCommit: (message: string, amend: boolean) => call<string>('git_commit', { message, amend }),
+  /** A file's text in the last commit or the index; null when it is not there. */
+  gitShow: (path: string, revision: 'head' | 'index') => call<string | null>('git_show', { path, revision }),
   searchText: (request: SearchRequest, onBatch: Channel<FileMatches[]>) => call<SearchSummary>('search_text', { request, onBatch }),
   searchCancel: () => call<null>('search_cancel'),
   searchFiles: () => call<FileList>('search_files'),

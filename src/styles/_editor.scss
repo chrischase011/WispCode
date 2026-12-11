@@ -1,0 +1,32 @@
+// Global rules for elements Monaco renders outside component scope.
+
+// Git line marks beside the line numbers (features/git/gutter.ts). Each kind has its
+// own shape so the marks do not depend on colour.
+.monaco-editor .wisp-git-added,
+.monaco-editor .wisp-git-modified {
+  width: 3px !important;
+  margin-left: 4px;
+}
+
+.monaco-editor .wisp-git-added {
+  background: var(--sage);
+}
+
+.monaco-editor .wisp-git-modified {
+  background: repeating-linear-gradient(to bottom, var(--ochre) 0 4px, transparent 4px 6px);
+}
+
+.monaco-editor .wisp-git-deleted::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  bottom: -4px;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid var(--rose);
+}
+
+.monaco-editor .wisp-git-deleted.is-top::after {
+  top: -4px;
+  bottom: auto;
+}

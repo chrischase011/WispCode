@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type * as Monaco from 'monaco-editor/editor/editor.api';
 import { loadMonaco } from '../loader';
+import { editorOptions } from '../options';
 import { watchMarkers } from '../markers';
 import { activeEditor, setActiveEditor } from '../activeEditor';
 import { useDocuments } from '@/stores/documents';
@@ -27,32 +28,7 @@ const disposables: Monaco.IDisposable[] = [];
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function baseOptions(): Monaco.editor.IEditorOptions {
-  const s = settings.values;
-  return {
-    fontFamily: s['editor.fontFamily'],
-    fontSize: s['editor.fontSize'],
-    lineHeight: s['editor.lineHeight'],
-    wordWrap: s['editor.wordWrap'],
-    renderWhitespace: s['editor.renderWhitespace'],
-    lineNumbers: s['editor.lineNumbers'],
-    minimap: { enabled: s['editor.minimap'] },
-    cursorBlinking: reducedMotion.matches ? 'solid' : 'smooth',
-    smoothScrolling: false,
-    fontLigatures: false,
-    padding: { top: 10, bottom: 10 },
-    scrollBeyondLastLine: true,
-    renderLineHighlight: 'line',
-    bracketPairColorization: { enabled: false },
-    guides: { indentation: true, bracketPairs: false },
-    stickyScroll: { enabled: true, maxLineCount: 3 },
-    occurrencesHighlight: 'singleFile',
-    folding: true,
-    mouseWheelZoom: false,
-    links: false,
-    automaticLayout: true,
-    fixedOverflowWidgets: true,
-    accessibilitySupport: 'auto',
-  };
+  return editorOptions(settings.values, reducedMotion.matches);
 }
 
 /** Large files turn off features whose cost grows with file size. */

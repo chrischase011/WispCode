@@ -12,6 +12,9 @@ export function loadMonaco(): Promise<MonacoModule> {
       void import('./autoSave').then((autoSave) => {
         autoSave.startAutoSave();
       });
+      void import('@/features/git/gutter').then((gutter) => {
+        gutter.startGitGutter();
+      });
       return module;
     })
     .catch((error: unknown) => {

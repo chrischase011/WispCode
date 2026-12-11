@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDialog } from '@/stores/dialog';
-import { useDocuments, type OpenDocument } from '@/stores/documents';
+import { diffKey, diffTarget, documentKind, filePathOf, useDocuments, type OpenDocument } from '@/stores/documents';
 
 // The close logic never needs Monaco or the native side; keep both out of the test.
 vi.mock('@/features/editor/loader', () => ({ loadMonaco: vi.fn() }));
@@ -178,5 +178,27 @@ describe('deleted files', () => {
     expect(open(documents)).toEqual(['src/b.ts', 'srcx.ts', 'other.ts']);
     expect(documents.find('src/b.ts')?.disk).toBe('deleted');
     expect(documents.find('src/a.ts')).toBeUndefined();
+  });
+});
+
+describe('diff document keys', () => {
+  it('round-trips the file and side', () => {
+    expect(diffTarget(diffKey('src/a b/[x].ts', true))).toEqual({ path: 'src/a b/[x].ts', staged: true });
+    expect(diffTarget(diffKey('README.md', false))).toEqual({ path: 'README.md', staged: false });
+  });
+
+  it('treats ordinary paths and malformed keys as files', () => {
+    expect(diffTarget('src/main.ts')).toBeNull();
+    expect(diffTarget('diff:other/a.ts')).toBeNull();
+    expect(diffTarget('diff:staged/')).toBeNull();
+    expect(diffTarget('diff:staged')).toBeNull();
+  });
+
+  it('maps a diff tab back to its file and kind', () => {
+    const key = diffKey('docs/guide.pdf', false);
+    expect(filePathOf(key)).toBe('docs/guide.pdf');
+    expect(filePathOf('docs/guide.pdf')).toBe('docs/guide.pdf');
+    expect(documentKind(key)).toBe('diff');
+    expect(documentKind('docs/guide.pdf')).toBe('pdf');
   });
 });

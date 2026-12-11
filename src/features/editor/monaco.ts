@@ -73,6 +73,13 @@ function toHexColor(color: string): string {
   return `#${hex(r)}${hex(g)}${hex(b)}${hex(a * 255)}`;
 }
 
+/** `#rrggbb` with an alpha byte; other forms pass through toHexColor unchanged in alpha. */
+function withAlpha(color: string, alpha: number): string {
+  const hex = toHexColor(color);
+  const byte = Math.round(alpha * 255).toString(16).padStart(2, '0');
+  return /^#[0-9a-f]{6}$/i.test(hex) ? `${hex}${byte}` : hex;
+}
+
 function themeFor(theme: Theme): monaco.editor.IStandaloneThemeData {
   const p = theme.palette;
   const s = p.syntax;
@@ -166,6 +173,16 @@ function themeFor(theme: Theme): monaco.editor.IStandaloneThemeData {
       'menu.selectionForeground': p.ink,
       'menu.separatorBackground': p.line,
       'menu.border': p.lineStrong,
+      // Diffs use the same sage and rose as Git's added and deleted marks.
+      'diffEditor.insertedTextBackground': withAlpha(p.sage, 0.22),
+      'diffEditor.removedTextBackground': withAlpha(p.rose, 0.22),
+      'diffEditor.insertedLineBackground': withAlpha(p.sage, 0.09),
+      'diffEditor.removedLineBackground': withAlpha(p.rose, 0.09),
+      'diffEditorGutter.insertedLineBackground': withAlpha(p.sage, 0.14),
+      'diffEditorGutter.removedLineBackground': withAlpha(p.rose, 0.14),
+      'diffEditor.diagonalFill': withAlpha(p.lineStrong, 0.5),
+      'diffEditor.unchangedRegionBackground': p.side,
+      'diffEditor.unchangedRegionForeground': p.inkMuted,
     },
   };
 }
