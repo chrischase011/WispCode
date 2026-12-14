@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+
+### Assistant
+
+- Claude can start helper agents with **Read this folder** and **Read and edit this folder**. Only the built-in general-purpose, Explore and Plan agents run, and only in the foreground. Their file changes and commands are reviewed like the rest of the chat.
+- Replies keep their order. Text, steps and changes appear as they happened, so the answer comes after the last step. Routine steps fold into one line that you can expand.
+- WispCode now checks Claude's file reads and edits itself, for the chat and its helper agents. Files outside the open folder and files that may hold secrets are refused, and Grep stays off.
+
+### Settings
+
+- Trusted folders open in their own dialog, with a filter once the list grows.
+
 ## 1.0.0
 
 The first release of WispCode: a lightweight, local-first desktop code editor.
