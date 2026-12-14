@@ -7,182 +7,210 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>WispCode: a lightweight, local-first code editor</title>
   <meta name="description" content="WispCode is a free, open-source desktop code editor. No account, no telemetry, no cloud service required. Download for Windows, macOS and Linux.">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#141311">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#5b9df5">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="preload" href="fonts/CascadiaCode.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/Archivo.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
+  <script src="site.js"></script>
   <script src="download.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#download">Skip to download</a>
 
-  <header class="top">
-    <a class="brand" href="./" aria-label="WispCode home">
-      <svg class="brand-mark" viewBox="0 0 256 256" aria-hidden="true" focusable="false">
-        <path class="steady" d="M52 200 H204 M52 152 H164" />
-        <path class="lift" d="M52 104 H112 C156 104 164 60 206 56" />
-      </svg>
-      <span>WispCode</span>
-    </a>
-    <nav aria-label="Site">
-      <ul>
-        <li><a href="#editor">Editor</a></li>
-        <li><a href="#tools">Tools</a></li>
-        <li><a href="#assistants">Assistants</a></li>
-        <li><a href="#privacy">Privacy</a></li>
-        <li><a href="#download">Download</a></li>
-        <li><a href="https://github.com/chrischase011/WispCode">GitHub</a></li>
-      </ul>
-    </nav>
-  </header>
+  <div class="poster">
+    <div class="rules" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 
-  <main>
-    <section class="intro" aria-labelledby="title">
+    <header class="top grid">
+      <a class="brand" href="./" aria-label="WispCode home">
+        <svg class="mark" viewBox="0 0 256 256" aria-hidden="true" focusable="false">
+          <path d="M52 200 H204 M52 152 H164" />
+          <path class="lift" d="M52 104 H112 C156 104 164 60 206 56" />
+        </svg>
+        <span>WispCode</span>
+      </a>
+      <nav aria-label="Site">
+        <ul>
+          <li><a href="#editor">Editor</a></li>
+          <li><a href="#tools">Tools</a></li>
+          <li><a href="#assistants">Assistants</a></li>
+          <li><a href="#privacy">Privacy</a></li>
+          <li><a href="#download">Download</a></li>
+          <li><a href="https://github.com/chrischase011/WispCode">GitHub</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <section class="hero grid" aria-labelledby="title">
       <h1 id="title">A code editor with less in it.</h1>
-      <p class="lede">WispCode is a lightweight, local-first desktop editor. Free and open source under the MIT license.</p>
 
-      <div class="pane" role="group" aria-label="What WispCode changes">
-        <div class="pane-head">
-          <span class="file">
-            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 1.5h5l3.5 3.5v9.5h-8.5z M9 1.5v3.5h3.5" /></svg>
-            <span>wispcode-<span data-version>1.0.0</span>.diff</span>
-          </span>
-          <span class="stat" aria-hidden="true"><span class="add">+4</span> <span class="del">−4</span></span>
-          <div class="apply">
-            <a class="btn primary" id="primary-download" href="https://github.com/chrischase011/WispCode/releases/latest">
-              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 2v8.5 M4.5 7l3.5 3.5L11.5 7 M3 13.5h10" /></svg>
-              <span id="primary-label">Download</span>
-            </a>
-            <span class="apply-meta" id="primary-meta" aria-live="polite">Latest release on GitHub</span>
+      <svg class="arc" viewBox="0 0 1440 240" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <path class="wide" pathLength="1" d="M-60 24 H760 C880 24 930 -56 1050 -150" />
+        <path class="narrow" pathLength="1" d="M-20 150 H700 C980 150 1200 90 1480 40" />
+      </svg>
+
+      <div class="margin">
+        <p class="lede">WispCode is a lightweight, local-first desktop editor. Free and open source under the MIT license.</p>
+        <p class="facts">No account. No telemetry. Nothing runs until you ask for it.</p>
+      </div>
+
+      <div class="act">
+        <a class="get" id="primary-download" href="https://github.com/chrischase011/WispCode/releases/latest">
+          <span id="primary-label">Download</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v13 M6 11.5l6 6 6-6 M5 21h14" /></svg>
+        </a>
+        <p class="get-meta" id="primary-meta" aria-live="polite">Latest release on GitHub</p>
+        <p class="others" id="other-platforms">For Windows, macOS and Linux. <a href="#download">See all downloads</a>.</p>
+        <div class="steps" role="group" aria-labelledby="steps-label">
+          <p class="steps-label" id="steps-label">Watch it work</p>
+          <button type="button" class="step" aria-controls="demo" data-go="1" aria-pressed="true"><b>1</b>Open a folder</button>
+          <button type="button" class="step" aria-controls="demo" data-go="2" aria-pressed="false"><b>2</b>Edit</button>
+          <button type="button" class="step" aria-controls="demo" data-go="3" aria-pressed="false"><b>3</b>Save</button>
+          <button type="button" class="step" aria-controls="demo" data-go="4" aria-pressed="false"><b>4</b>Ask the assistant</button>
+          <button type="button" class="step" aria-controls="demo" data-go="5" aria-pressed="false"><b>5</b>Accept the change</button>
+          <button type="button" class="play" id="demo-play" aria-controls="demo">
+            <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14 M16 5v14" /></svg>
+            <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 5l12 7-12 7z" /></svg>
+            <span id="demo-play-label">Pause</span>
+          </button>
+        </div>
+      </div>
+
+      <figure class="demo" id="demo" data-step="1">
+        <div class="window" aria-hidden="true">
+          <div class="titlebar">
+            <svg class="mark" viewBox="0 0 256 256" focusable="false"><path d="M52 200 H204 M52 152 H164" /><path class="lift" d="M52 104 H112 C156 104 164 60 206 56" /></svg>
+            <span class="t-folder">my-app</span>
+            <span class="t-menu">File</span><span class="t-menu">Edit</span><span class="t-menu">View</span><span class="t-menu">Go</span><span class="t-menu">Terminal</span>
+            <svg class="t-ctrl" viewBox="0 0 72 16" focusable="false"><path d="M4 8h10 M31 3h10v10H31z M58 3l10 10 M68 3L58 13" /></svg>
+          </div>
+          <div class="body">
+            <div class="tree">
+              <div class="tree-head">my-app</div>
+              <div class="node dir">src</div>
+              <div class="node file in sel">format.ts</div>
+              <div class="node file in">index.ts</div>
+              <div class="node file">package.json</div>
+              <div class="node file">README.md</div>
+            </div>
+            <div class="editor">
+              <div class="tabs"><span class="tab">format.ts<span class="dot"></span></span><span class="tab ghost">index.ts</span><span class="keys"><kbd>Ctrl</kbd><kbd>S</kbd></span></div>
+              <div class="code">
+                <div class="ln"><i>1</i><span><b class="k">export function</b> <b class="f">formatBytes</b>(n: <b class="ty">number</b>) {</span></div>
+                <div class="ln old"><i>2</i><span>  <b class="k">return</b> n + <b class="s">' B'</b>;</span></div>
+                <div class="ln new"><i>2</i><span>  <b class="k">if</b> (n &lt; <b class="n">1024</b>) <b class="k">return</b> <b class="s">`${n} B`</b>;</span></div>
+                <div class="ln new"><i>3</i><span>  <b class="k">return</b> <b class="s">`${(n / </b><b class="n">1024</b><b class="s">).toFixed(1)} KB`</b>;</span></div>
+                <div class="ln"><i data-a="3" data-b="4"></i><span>}</span></div>
+                <div class="ln"><i data-a="4" data-b="5"></i><span></span></div>
+                <div class="ln typed"><i data-a="5" data-b="6"></i><span><b class="k">export const</b> UNITS = [<b class="s">'B'</b>, <b class="s">'KB'</b>];</span></div>
+              </div>
+              <div class="statusbar"><span>main</span><span class="st-saved">Saved</span><span class="st-dirty">Unsaved</span><span class="st-undo">Change accepted · Undo</span><span class="push">Spaces: 2</span><span>UTF-8</span><span>TypeScript</span></div>
+            </div>
+            <div class="assist">
+              <div class="assist-head">Claude Code</div>
+              <div class="msg">Show sizes of 1 KB and over in KB.</div>
+              <div class="card">
+                <div class="card-head">Change src/format.ts <span><b class="plus">+2</b> <b class="minus">−1</b></span></div>
+                <div class="card-diff">
+                  <div class="d-del">−   return n + ' B';</div>
+                  <div class="d-add">+   if (n &lt; 1024) return `${n} B`;</div>
+                  <div class="d-add">+   return `${(n / 1024).toFixed(1)} KB`;</div>
+                </div>
+                <div class="card-foot"><span class="b-accept">Accept</span><span class="b-reject">Reject</span></div>
+              </div>
+            </div>
           </div>
         </div>
-
-        <div class="hunk" aria-hidden="true">@@ -a usual editor +WispCode @@</div>
-        <ol class="diff">
-          <li class="del"><span class="ln">1</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>An account to sign up for.</li>
-          <li class="del"><span class="ln">2</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>Usage data sent home.</li>
-          <li class="del"><span class="ln">3</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>A cloud service kept running.</li>
-          <li class="del"><span class="ln">4</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>Helpers you never asked for.</li>
-          <li class="add"><span class="ln">1</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Open a folder and edit, offline.</li>
-          <li class="add"><span class="ln">2</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Nothing runs until you ask for it.</li>
-          <li class="add"><span class="ln">3</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>A prompt before unsaved work is lost.</li>
-          <li class="add"><span class="ln">4</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>AI only when you ask, every change reviewed.</li>
-        </ol>
-      </div>
-
-      <p class="others" id="other-platforms">For Windows, macOS and Linux. <a href="#download">See all downloads</a>.</p>
-    </section>
-
-    <section class="hunk-section" id="editor" aria-labelledby="editor-title">
-      <div class="pane">
-        <div class="pane-head"><h2 id="editor-title">The editor, and nothing in the way.</h2></div>
-        <div class="hunk" aria-hidden="true">@@ +5,4 @@ editor</div>
-        <ol class="diff prose">
-          <li class="add"><span class="ln">5</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Monaco editing with split groups, pinned tabs and a dot on every unsaved tab.</li>
-          <li class="add"><span class="ln">6</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Atomic saves, Auto Save, and a warning when a file changes on disk.</li>
-          <li class="add"><span class="ln">7</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>A command palette, and a keyboard shortcut for every command.</li>
-          <li class="add"><span class="ln">8</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Graphite Dark and Light, High Contrast, and your own themes with a contrast check.</li>
-        </ol>
-      </div>
-      <figure class="shot">
-        <img src="images/wispcode-editor.png" width="1296" height="829" alt="WispCode with the WispCode source folder open: a file tree with Git status letters, a pnpm-lock.yaml tab in the editor, and a status bar showing the branch, Saved, cursor position, encoding and language." loading="lazy" decoding="async">
-        <figcaption>WispCode 1.0.0 on Windows, with its own source folder open. Ignored folders are dimmed; changed files carry Git letters.</figcaption>
+        <figcaption>An animated illustration of WispCode, not a recording. The folder and the change are examples.</figcaption>
       </figure>
     </section>
+  </div>
 
-    <section class="hunk-section" id="tools" aria-labelledby="tools-title">
-      <div class="pane">
-        <div class="pane-head"><h2 id="tools-title">The tools you reach for, built in.</h2></div>
-        <div class="hunk" aria-hidden="true">@@ +9,4 @@ tools</div>
-        <ol class="diff prose">
-          <li class="add"><span class="ln">9</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span><span><strong>Terminal:</strong> multiple sessions in your own shell, with saved profiles and clickable file links.</span></li>
-          <li class="add"><span class="ln">10</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span><span><strong>Search:</strong> regular expressions and file filters across the folder, and replace with an inline preview.</span></li>
-          <li class="add"><span class="ln">11</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span><span><strong>Git:</strong> side-by-side or inline diffs, stage, unstage, discard and commit, and change markers in the margin.</span></li>
-          <li class="add"><span class="ln">12</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span><span><strong>Language servers:</strong> completions, hover, diagnostics, go to definition, rename and formatting, through the servers you install.</span></li>
-        </ol>
-      </div>
-    </section>
-
-    <section class="hunk-section" id="assistants" aria-labelledby="assistants-title">
-      <div class="split">
-        <div class="pane">
-          <div class="pane-head"><h2 id="assistants-title">AI when you ask. Every change reviewed.</h2></div>
-          <div class="hunk" aria-hidden="true">@@ +13,4 @@ assistants</div>
-          <ol class="diff prose">
-            <li class="add"><span class="ln">13</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Claude Code or Codex in a pane beside the editor, using your own installed and signed-in CLI.</li>
-            <li class="add"><span class="ln">14</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Each chat uses only what you allow: attached files, the folder to read, or the folder to read and edit.</li>
-            <li class="add"><span class="ln">15</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Every change arrives as a diff to accept or reject, with Undo after. Commands wait for your approval.</li>
-            <li class="add"><span class="ln">16</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Nothing starts until you send a message, and Settings turns the pane off. Codex folder access is experimental.</li>
-          </ol>
-        </div>
-        <figure class="card-demo">
-          <div class="card" aria-hidden="true">
-            <div class="card-head">
-              <svg viewBox="0 0 16 16" focusable="false"><path d="M4 1.5h5l3.5 3.5v9.5h-8.5z M9 1.5v3.5h3.5" /></svg>
-              <span>Change src/format.ts</span>
-              <span class="stat"><span class="add">+2</span> <span class="del">−1</span></span>
-            </div>
-            <div class="card-diff">
-              <div class="ctx"><span class="mk"> </span>export function formatBytes(n: number) {</div>
-              <div class="del"><span class="mk">−</span>  return n + ' B';</div>
-              <div class="add"><span class="mk">+</span>  if (n &lt; 1024) return `${n} B`;</div>
-              <div class="add"><span class="mk">+</span>  return `${(n / 1024).toFixed(1)} KB`;</div>
-              <div class="ctx"><span class="mk"> </span>}</div>
-            </div>
-            <div class="card-foot">
-              <span class="btn primary small">Accept</span>
-              <span class="btn small">Reject</span>
-            </div>
-          </div>
-          <figcaption>Illustration of an approval card. The change is an example.</figcaption>
+  <main>
+    <section class="sheet paper" id="editor" aria-labelledby="editor-title">
+      <div class="grid">
+        <h2 id="editor-title" data-reveal>The editor, and nothing in the way.</h2>
+        <p class="intro" data-reveal>Open a folder and start typing. The editor stays quiet until you need more.</p>
+        <ul class="rows" data-reveal-group>
+          <li><strong>Monaco editing</strong><span>Split groups, pinned tabs and a dot on every unsaved tab. Closing one asks to save, discard or cancel.</span><em>Local</em></li>
+          <li><strong>Safe saving</strong><span>Atomic saves, Auto Save, and a warning when a file changes or disappears on disk.</span><em>Local</em></li>
+          <li><strong>Keyboard first</strong><span>A command palette, quick open, and a keyboard shortcut for every command.</span><em>Local</em></li>
+          <li><strong>Themes</strong><span>Graphite Dark and Light, High Contrast, and your own themes with a contrast check.</span><em>Local</em></li>
+        </ul>
+        <figure class="shot" data-reveal>
+          <img src="images/wispcode-editor.png" width="1296" height="829" alt="WispCode with the WispCode source folder open: a file tree with Git status letters, a pnpm-lock.yaml tab in the editor, and a status bar showing the branch, Saved, cursor position, encoding and language." loading="lazy" decoding="async">
+          <figcaption>WispCode 1.0.0 on Windows, with its own source folder open. Ignored folders are dimmed; changed files carry Git letters.</figcaption>
         </figure>
       </div>
     </section>
 
-    <section class="hunk-section" id="privacy" aria-labelledby="privacy-title">
-      <div class="pane">
-        <div class="pane-head"><h2 id="privacy-title">Your code stays yours.</h2></div>
-        <div class="hunk" aria-hidden="true">@@ +17,4 @@ privacy</div>
-        <ol class="diff prose">
-          <li class="add"><span class="ln">17</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>No account and no telemetry. Nothing to sign up for, and nothing sent home.</li>
-          <li class="add"><span class="ln">18</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>File access is limited to the folder you open.</li>
-          <li class="add"><span class="ln">19</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Untrusted folders open in Restricted Mode: Git, language servers and assistants stay off until you trust the folder.</li>
-          <li class="add"><span class="ln">20</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Claude's file tools are blocked from files that often hold secrets, such as .env files and private keys.</li>
-        </ol>
+    <section class="sheet paper" id="tools" aria-labelledby="tools-title">
+      <div class="grid">
+        <h2 id="tools-title" data-reveal>The tools you reach for, built in.</h2>
+        <ul class="lineup" data-reveal-group>
+          <li><strong>Terminal</strong><span>Multiple sessions in your own shell, with saved profiles and clickable file links.</span><em>Local</em></li>
+          <li><strong>Search</strong><span>Regular expressions and file filters across the folder, and replace with an inline preview.</span><em>Local</em></li>
+          <li><strong>Git</strong><span>Side-by-side or inline diffs, stage, unstage, discard and commit, and change markers in the margin.</span><em>Local</em></li>
+          <li><strong>Language servers</strong><span>Completions, hover, diagnostics, go to definition, rename and formatting, through the servers you install.</span><em>Local · Opt-in</em></li>
+        </ul>
       </div>
     </section>
 
-    <section class="hunk-section" id="download" aria-labelledby="download-title">
-      <div class="pane">
-        <div class="pane-head">
-          <h2 id="download-title">Download WispCode <span data-version>1.0.0</span></h2>
-          <a class="changelog" id="release-notes" href="https://github.com/chrischase011/WispCode/blob/main/CHANGELOG.md">What's new in <span data-version>1.0.0</span></a>
+    <section class="sheet paper" id="assistants" aria-labelledby="assistants-title">
+      <div class="grid">
+        <h2 id="assistants-title" data-reveal>AI when you ask. Every change reviewed.</h2>
+        <ul class="rows" data-reveal-group>
+          <li><strong>Your own CLI</strong><span>Claude Code or Codex in a pane beside the editor, using the CLI you installed and signed in to.</span><em>Opt-in · Network</em></li>
+          <li><strong>Only what you allow</strong><span>Each chat gets attached files, the folder to read (Claude), or the folder to read and edit. Codex folder access is experimental.</span><em>Opt-in</em></li>
+          <li><strong>Diffs, not surprises</strong><span>Every change arrives as a diff to accept or reject, with Undo after. Commands wait for your approval.</span><em>Local</em></li>
+          <li><strong>Off until used</strong><span>Nothing starts until you send a message, and Settings turns the pane off.</span><em>Local</em></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="sheet ink" id="privacy" aria-labelledby="privacy-title">
+      <div class="grid">
+        <h2 id="privacy-title" data-reveal>Your code stays yours.</h2>
+        <ul class="pledges" data-reveal-group>
+          <li>No account and no telemetry. Nothing to sign up for, and nothing sent home.</li>
+          <li>File access is limited to the folder you open.</li>
+          <li>Untrusted folders open in Restricted Mode. Git, language servers and assistants stay off until you trust the folder.</li>
+          <li>Claude's file tools are blocked from files that often hold secrets, such as .env files and private keys.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="sheet blue" id="download" aria-labelledby="download-title">
+      <div class="rules" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="grid">
+        <h2 id="download-title" data-reveal>Download WispCode <span data-version>1.0.0</span></h2>
+        <div class="dl-side" data-reveal>
+          <p class="status" id="download-status" aria-live="polite">Loading the latest release from GitHub…</p>
+          <a class="notes-link" id="release-notes" href="https://github.com/chrischase011/WispCode/blob/main/CHANGELOG.md">What's new in <span data-version>1.0.0</span></a>
         </div>
-        <p class="status" id="download-status" aria-live="polite">Loading the latest release from GitHub…</p>
         <table class="assets" id="assets">
           <caption class="sr">Installers in the latest release</caption>
-          <thead><tr><th scope="col">File</th><th scope="col" class="num">Size</th><th scope="col">Platform</th></tr></thead>
+          <thead><tr><th scope="col">Platform</th><th scope="col">File</th><th scope="col" class="num">Size</th></tr></thead>
           <tbody id="asset-rows">
-            <tr><td><a href="https://github.com/chrischase011/WispCode/releases/latest">All files on GitHub</a></td><td class="num"></td><td>Windows, macOS, Linux</td></tr>
+            <tr><td>Windows, macOS, Linux</td><td><a href="https://github.com/chrischase011/WispCode/releases/latest">All files on GitHub</a></td><td class="num"></td></tr>
           </tbody>
         </table>
-      </div>
-      <div class="unsigned">
-        <h3>The installers are not code-signed yet</h3>
-        <ul>
-          <li><strong>Windows:</strong> SmartScreen may say "Windows protected your PC". Choose More info, then Run anyway.</li>
-          <li><strong>macOS:</strong> the first launch is blocked. Open System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
-          <li><strong>Linux:</strong> install the .deb package, or make the .AppImage executable and run it.</li>
-        </ul>
-        <p class="note">Windows is the tested platform. The macOS and Linux builds are made automatically for each release and have not been tested by hand yet.</p>
+        <div class="unsigned" data-reveal>
+          <h3>The installers are not code-signed yet</h3>
+          <dl>
+            <div><dt>Windows</dt><dd>SmartScreen may say "Windows protected your PC". Choose More info, then Run anyway.</dd></div>
+            <div><dt>macOS</dt><dd>The first launch is blocked. Open System Settings, Privacy &amp; Security, and choose Open Anyway.</dd></div>
+            <div><dt>Linux</dt><dd>Install the .deb package, or make the .AppImage executable and run it.</dd></div>
+          </dl>
+          <p class="note">Windows is the tested platform. The macOS and Linux builds are made automatically for each release and have not been tested by hand yet.</p>
+        </div>
       </div>
     </section>
   </main>
 
-  <footer class="foot">
+  <footer class="foot grid">
     <p>WispCode is free and open source under the MIT license.</p>
-    <p><a href="https://github.com/chrischase011/WispCode">Source</a> · <a href="https://github.com/chrischase011/WispCode/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/chrischase011/WispCode/releases">All releases</a> · <a href="fonts/CascadiaCode-OFL.txt">Font license</a></p>
+    <p class="links"><a href="https://github.com/chrischase011/WispCode">Source</a> <a href="https://github.com/chrischase011/WispCode/blob/main/CHANGELOG.md">Changelog</a> <a href="https://github.com/chrischase011/WispCode/releases">All releases</a> <a href="fonts/Archivo-OFL.txt">Archivo license</a> <a href="fonts/CascadiaCode-OFL.txt">Cascadia Code license</a></p>
   </footer>
 </body>
 </html>

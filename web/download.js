@@ -73,11 +73,15 @@
     }
     rows.replaceChildren(...found.map(({ kind, asset }) => {
       const tr = document.createElement('tr');
+      const platform = document.createElement('td');
+      const name = document.createElement('strong');
+      name.textContent = kind.platform;
+      platform.append(name, ` ${kind.label}`);
       const file = document.createElement('td');
       file.append(link(asset.browser_download_url, asset.name));
       const bytes = cell(size(asset.size));
       bytes.className = 'num';
-      tr.append(file, bytes, cell(`${kind.platform}, ${kind.label}`));
+      tr.append(platform, file, bytes);
       return tr;
     }));
     const published = release.published_at ? new Date(release.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : null;
@@ -116,7 +120,13 @@
     status.append('Could not load the release list. ', link(RELEASES, 'Download from GitHub'), '.');
   }
 
-  const release = fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } })
-    .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))));
+  const controller = 'AbortController' in window ? new AbortController() : null;
+  const timeout = controller ? window.setTimeout(() => controller.abort(), 10000) : 0;
+  const release = fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+    headers: { Accept: 'application/vnd.github+json' },
+    signal: controller ? controller.signal : undefined,
+  })
+    .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+    .finally(() => window.clearTimeout(timeout));
   Promise.all([release, macIsIntel()]).then(([data, intel]) => render(data, intel), fail);
 })();
