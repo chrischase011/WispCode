@@ -88,6 +88,44 @@ describe('assistant store', () => {
     expect(next.request.session).toBe('s-1');
   });
 
+  it('keeps text, steps and approvals in the order they arrived', async () => {
+    const store = useAssistant();
+    await trustFolder();
+    store.setAccess('edit');
+    const { emit } = await start(store, 'Fix it');
+    emit({ type: 'message', text: 'Looking.' });
+    emit({ type: 'activity', label: 'Read src/a.ts', agent: null });
+    emit({ type: 'approval', id: 1, proposal: change('src/a.ts') });
+    emit({ type: 'message', text: 'Done.' });
+    emit({ type: 'done', usage: { inputTokens: null, outputTokens: null, costUsd: null } });
+    const reply = store.messages[1];
+    expect(reply?.parts).toEqual([
+      { kind: 'text', text: 'Looking.' },
+      { kind: 'activity', label: 'Read src/a.ts' },
+      { kind: 'approval', id: 1 },
+      { kind: 'text', text: 'Done.' },
+    ]);
+    expect(reply?.text).toBe('Looking.\n\nDone.');
+  });
+
+  it('groups a helper agent’s steps under it and settles it when the turn ends', async () => {
+    const store = useAssistant();
+    await trustFolder();
+    store.setAccess('read');
+    const { emit } = await start(store, 'Where is auth?');
+    emit({ type: 'agent', id: 't1', label: 'Find auth (Explore)' });
+    emit({ type: 'activity', label: 'Read src/auth.ts', agent: 't1' });
+    emit({ type: 'agent', id: 't2', label: 'Find tests (Explore)' });
+    emit({ type: 'agentDone', id: 't1', failed: false });
+    emit({ type: 'activity', label: 'Listed files', agent: 'unknown' });
+    emit({ type: 'done', usage: { inputTokens: null, outputTokens: null, costUsd: null } });
+    expect(store.messages[1]?.parts).toEqual([
+      { kind: 'agent', agent: { id: 't1', label: 'Find auth (Explore)', status: 'done', activities: ['Read src/auth.ts'] } },
+      { kind: 'agent', agent: { id: 't2', label: 'Find tests (Explore)', status: 'done', activities: [] } },
+      { kind: 'activity', label: 'Listed files' },
+    ]);
+  });
+
   it('marks a failed reply and accepts no later events for it', async () => {
     const store = useAssistant();
     const { emit } = await start(store, 'Hello');

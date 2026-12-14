@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use serde_json::{json, Value};
 
-use super::events::{AssistantEvent, Usage};
+use super::events::{self, AssistantEvent, Usage};
 use super::review::{current_text, relative_in, ProposedFile, Snapshot};
 
 const INITIALIZE: u64 = 1;
@@ -284,9 +284,7 @@ impl Session {
                 vec![Action::Emit(event), Action::Finish]
             }
             "error" if params["willRetry"] != true => {
-                vec![Action::Emit(AssistantEvent::Activity {
-                    label: message_of(&params["error"]),
-                })]
+                vec![Action::Emit(events::activity(message_of(&params["error"])))]
             }
             _ => Vec::new(),
         }
@@ -312,7 +310,7 @@ impl Session {
                     Some(0) | None => format!("Ran {command}"),
                     Some(code) => format!("Ran {command} (exit code {code})"),
                 };
-                vec![Action::Emit(AssistantEvent::Activity { label })]
+                vec![Action::Emit(events::activity(label))]
             }
             _ => Vec::new(),
         }

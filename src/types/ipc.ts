@@ -215,7 +215,11 @@ export type AssistantEvent =
   | { type: 'model'; name: string }
   | { type: 'delta'; text: string }
   | { type: 'message'; text: string }
-  | { type: 'activity'; label: string }
+  /** agent: the helper agent that did it, or null for the main conversation. */
+  | { type: 'activity'; label: string; agent: string | null }
+  /** A helper agent started (Claude); its activities carry this id. */
+  | { type: 'agent'; id: string; label: string }
+  | { type: 'agentDone'; id: string; failed: boolean }
   | { type: 'done'; usage: AssistantUsage }
   | { type: 'failed'; message: string }
   | { type: 'approval'; id: number; proposal: AssistantProposal };

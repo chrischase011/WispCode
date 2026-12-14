@@ -10,21 +10,25 @@
 //!   (Claude through a PreToolUse HTTP hook, Codex through its app-server approval
 //!   requests). Claude never runs commands; Codex's commands run in its sandbox and
 //!   are put to the person too.
+//!
+//! In Read and Edit, Claude may start built-in helper agents. They get only the tools of
+//! the conversation, and the same hook reviews their changes and commands.
 
 pub mod codex;
 pub mod events;
 pub mod hook;
 pub mod review;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::ipc::Channel;
@@ -45,12 +49,13 @@ const MAX_RUNS: usize = 4;
 const INSTRUCTIONS: &str = "You are answering inside the WispCode code editor. You have no tools and cannot read or change files; the person pastes any files you need into the message. When you suggest code changes, show them as complete code blocks with the file path.";
 /// Claude Code on Windows may run commands through PowerShell instead of Bash.
 const EDIT_TOOLS: &str = if cfg!(windows) {
-    "Read,Glob,Edit,Write,Bash,PowerShell"
+    "Read,Glob,Edit,Write,Bash,PowerShell,Agent"
 } else {
-    "Read,Glob,Edit,Write,Bash"
+    "Read,Glob,Edit,Write,Bash,Agent"
 };
-const READ_INSTRUCTIONS: &str = "You are answering inside the WispCode code editor, in the person's project folder. You can list files with Glob and read them with Read, only inside this folder. You cannot change files or run commands, and files that may hold secrets are blocked. When you suggest code changes, show them as complete code blocks with the file path.";
-const EDIT_INSTRUCTIONS: &str = "You are working inside the WispCode code editor, in the person's project folder. You can list files with Glob, read them with Read, and change them with Edit and Write, only inside this folder. You can also run shell commands, one at a time and in the foreground. Each change and each command is shown to the person, who accepts or rejects it first; a rejected one did not happen, so do not retry it unchanged. Files that may hold secrets are blocked.";
+const READ_TOOLS: &str = "Read,Glob,Agent";
+const READ_INSTRUCTIONS: &str = "You are answering inside the WispCode code editor, in the person's project folder. You can list files with Glob and read them with Read, only inside this folder. You can start a helper agent with the Agent tool (general-purpose, Explore or Plan, in the foreground) for a broad search; it has the same tools. You cannot change files or run commands, and files that may hold secrets are blocked. When you suggest code changes, show them as complete code blocks with the file path.";
+const EDIT_INSTRUCTIONS: &str = "You are working inside the WispCode code editor, in the person's project folder. You can list files with Glob, read them with Read, and change them with Edit and Write, only inside this folder. You can also run shell commands, one at a time and in the foreground. Each change and each command is shown to the person, who accepts or rejects it first; a rejected one did not happen, so do not retry it unchanged. You can start a helper agent with the Agent tool (general-purpose, Explore or Plan, in the foreground); its changes and commands are reviewed the same way. Files that may hold secrets are blocked.";
 /// Files that commonly hold secrets (gitignore patterns, any depth). Denied for both
 /// reading and editing. Grep is not offered at all: its deny filtering is only best effort.
 const SECRET_FILES: [&str; 31] = [
@@ -108,6 +113,23 @@ fn deny_rules(tool: &str) -> impl Iterator<Item = String> + '_ {
     SECRET_FILES.iter().map(move |f| format!("{tool}({f})"))
 }
 
+/// Whether a folder-relative path matches `SECRET_FILES`. The hook checks this too,
+/// because the command-line deny rules are not documented to reach helper agents.
+pub fn is_secret(relative: &Path) -> bool {
+    static SECRETS: OnceLock<Option<Gitignore>> = OnceLock::new();
+    let secrets = SECRETS.get_or_init(|| {
+        let mut builder = GitignoreBuilder::new("");
+        for pattern in SECRET_FILES {
+            builder.add_line(None, pattern).ok()?;
+        }
+        builder.build().ok()
+    });
+    // Unreadable patterns block everything rather than nothing.
+    secrets
+        .as_ref()
+        .is_none_or(|s| s.matched_path_or_any_parents(relative, false).is_ignore())
+}
+
 impl Provider {
     const ALL: [Provider; 2] = [Provider::Claude, Provider::Codex];
 
@@ -119,7 +141,7 @@ impl Provider {
     }
 
     /// Arguments for one message. The prompt goes to standard input, never the command
-    /// line. `hook_port` is set for Claude edits.
+    /// line. `hook_port` is set when Claude may use the folder.
     fn args(
         self,
         session: Option<&str>,
@@ -146,21 +168,25 @@ impl Provider {
                 tools,
             ])
         };
+        let hook = |args: &mut Vec<String>| {
+            if let Some(port) = hook_port {
+                args.extend(["--settings".to_owned(), hook::settings(port)]);
+            }
+        };
         let mut args = match (self, access) {
             // Codex edits run through `codex app-server`; the rest is protocol.
             (Self::Codex, Access::Edit | Access::Read) => return owned(&["app-server"]),
             (Self::Claude, Access::Edit) => {
                 let mut args = restricted(EDIT_INSTRUCTIONS, EDIT_TOOLS);
-                if let Some(port) = hook_port {
-                    args.extend(["--settings".to_owned(), hook::settings(port)]);
-                }
+                hook(&mut args);
                 args.extend(["--disallowedTools".to_owned(), "mcp__*".to_owned()]);
                 args.extend(deny_rules("Read"));
                 args.extend(deny_rules("Edit"));
                 args
             }
             (Self::Claude, Access::Read) => {
-                let mut args = restricted(READ_INSTRUCTIONS, "Read,Glob");
+                let mut args = restricted(READ_INSTRUCTIONS, READ_TOOLS);
+                hook(&mut args);
                 args.extend(["--disallowedTools".to_owned(), "mcp__*".to_owned()]);
                 args.extend(deny_rules("Read"));
                 args
@@ -206,9 +232,14 @@ impl Provider {
         args
     }
 
-    fn parse(self, line: &Value, folder: Option<&Path>) -> Vec<AssistantEvent> {
+    fn parse(
+        self,
+        line: &Value,
+        folder: Option<&Path>,
+        agents: &mut HashSet<String>,
+    ) -> Vec<AssistantEvent> {
         match self {
-            Self::Claude => events::claude(line, folder),
+            Self::Claude => events::claude(line, folder, agents),
             Self::Codex => events::codex(line),
         }
     }
@@ -443,9 +474,9 @@ pub async fn assistant_send(
     let program = find_program(provider.program()).ok_or(AppError::AssistantMissing)?;
     std::fs::create_dir_all(&state.dir)?;
 
-    let claude_edits = provider == Provider::Claude && access == Access::Edit;
+    let claude_folder = provider == Provider::Claude && access != Access::Attach;
     let codex_app = provider == Provider::Codex && access == Access::Edit;
-    let hook_port = if claude_edits {
+    let hook_port = if claude_folder {
         Some(state.hooks.start(Arc::clone(&state.reviews))?)
     } else {
         None
@@ -459,7 +490,7 @@ pub async fn assistant_send(
     let id = state.next_id.fetch_add(1, Ordering::Relaxed);
     let cwd = folder.as_deref().unwrap_or(&state.dir);
     let args = provider.args(session.as_deref(), access, model.as_deref(), hook_port);
-    let env = claude_edits.then_some((hook::TOKEN_VAR, token.as_str()));
+    let env = claude_folder.then_some((hook::TOKEN_VAR, token.as_str()));
     let mut child = spawn(&program, &args, cwd, env)?;
     let tree = ProcessTree::adopt(Some(child.id()));
     let (Some(stdin), Some(stdout), Some(mut stderr)) =
@@ -477,12 +508,13 @@ pub async fn assistant_send(
     runs.insert(id, Arc::clone(&run));
     drop(runs);
 
-    if let (true, Some(root)) = (claude_edits, &folder) {
+    if let (true, Some(root)) = (claude_folder, &folder) {
         state.hooks.register(
             token.clone(),
             HookRun {
                 run: id,
                 root: root.clone(),
+                edits: access == Access::Edit,
                 events: on_event.clone(),
             },
         );
@@ -571,8 +603,9 @@ pub async fn assistant_send(
             }
         } else {
             drop(stdin);
+            let mut agents = HashSet::new();
             read_lines(stdout, |line| {
-                for event in provider.parse(line, folder.as_deref()) {
+                for event in provider.parse(line, folder.as_deref(), &mut agents) {
                     finished |= event.is_final();
                     let _ = on_event.send(event);
                 }
@@ -721,10 +754,12 @@ mod tests {
     }
 
     #[test]
-    fn reading_the_folder_allows_only_read_and_glob() {
-        let args = Provider::Claude.args(None, Access::Read, None, None);
+    fn reading_the_folder_allows_only_read_glob_and_agents() {
+        let args = Provider::Claude.args(None, Access::Read, None, Some(5555));
         let tools = args.iter().position(|a| a == "--tools").unwrap();
-        assert_eq!(args[tools + 1], "Read,Glob");
+        assert_eq!(args[tools + 1], "Read,Glob,Agent");
+        let settings = args.iter().position(|a| a == "--settings").unwrap();
+        assert!(args[settings + 1].contains("http://127.0.0.1:5555/pre-tool-use"));
         for flag in [
             "--restricted",
             "--strict-mcp-config",
@@ -741,9 +776,7 @@ mod tests {
         ] {
             assert!(has(&args, rule), "{rule}");
         }
-        assert!(!args
-            .iter()
-            .any(|a| a.contains("Grep") || a.contains("Bash")));
+        assert!(!args[tools + 1].contains("Grep") && !args[tools + 1].contains("Bash"));
     }
 
     #[test]
@@ -757,7 +790,26 @@ mod tests {
             assert!(has(&args, rule), "{rule}");
         }
         assert!(args[settings + 1].contains("Bash"));
-        assert!(!args.iter().any(|a| a.contains("Grep")));
+        assert!(args[tools + 1].ends_with(",Agent"));
+        assert!(!args[tools + 1].contains("Grep"));
+    }
+
+    #[test]
+    fn spots_secret_files_at_any_depth() {
+        for path in [
+            ".env",
+            "apps/api/.env.local",
+            "certs/site.pem",
+            ".git/config",
+            "home/.ssh/id_ed25519",
+            "config/client_secret.json",
+            "auth.json",
+        ] {
+            assert!(is_secret(Path::new(path)), "{path}");
+        }
+        for path in ["src/main.ts", "environment.ts", "docs/keys.md", "README.md"] {
+            assert!(!is_secret(Path::new(path)), "{path}");
+        }
     }
 
     #[test]

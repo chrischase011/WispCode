@@ -1,6 +1,7 @@
 //! Turns each provider's JSON Lines output into one small event shape for the
 //! frontend. Unknown lines are ignored, so newer CLI versions can add events.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde::Serialize;
@@ -45,9 +46,20 @@ pub enum AssistantEvent {
     Message {
         text: String,
     },
-    /// Something the assistant did or tried besides replying.
+    /// Something the assistant did or tried besides replying. `agent` is the helper
+    /// agent that did it, or None for the main conversation.
     Activity {
         label: String,
+        agent: Option<String>,
+    },
+    /// Claude started a helper agent; its activities carry this id.
+    Agent {
+        id: String,
+        label: String,
+    },
+    AgentDone {
+        id: String,
+        failed: bool,
     },
     Done {
         usage: Usage,
@@ -140,14 +152,38 @@ fn tool_problem(result: &Value) -> String {
     format!("Not allowed or failed: {short}")
 }
 
+/// An activity of the main conversation.
+pub fn activity(label: String) -> AssistantEvent {
+    AssistantEvent::Activity { label, agent: None }
+}
+
+fn agent_label(input: &Value) -> String {
+    let kind = text(input, "subagent_type").unwrap_or_else(|| "general-purpose".into());
+    match text(input, "description") {
+        Some(description) => {
+            let short: String = description.chars().take(120).collect();
+            format!("{short} ({kind})")
+        }
+        None => format!("A {kind} agent"),
+    }
+}
+
 /// Claude Code `--output-format stream-json --verbose --include-partial-messages`.
-pub fn claude(line: &Value, folder: Option<&Path>) -> Vec<AssistantEvent> {
+/// `agents` holds the ids of helper agents still running, across lines.
+pub fn claude(
+    line: &Value,
+    folder: Option<&Path>,
+    agents: &mut HashSet<String>,
+) -> Vec<AssistantEvent> {
+    // Lines from inside a helper agent name the Agent call that started it.
+    let parent = text(line, "parent_tool_use_id");
     match line.get("type").and_then(Value::as_str) {
         Some("system") if line.get("subtype").and_then(Value::as_str) == Some("init") => {
             let session = text(line, "session_id").map(|id| AssistantEvent::Session { id });
             let model = text(line, "model").map(|name| AssistantEvent::Model { name });
             session.into_iter().chain(model).collect()
         }
+        Some("stream_event") if parent.is_some() => Vec::new(),
         Some("stream_event") => {
             let event = &line["event"];
             let delta = &event["delta"];
@@ -170,15 +206,27 @@ pub fn claude(line: &Value, folder: Option<&Path>) -> Vec<AssistantEvent> {
                 .filter(|b| b["type"] == "text")
                 .filter_map(|b| text(b, "text"))
                 .collect();
-            if !reply.is_empty() {
+            // A helper agent's own text is its working; the main reply reports the result.
+            if !reply.is_empty() && parent.is_none() {
                 events.push(AssistantEvent::Message {
                     text: reply.join("\n\n"),
                 });
             }
             for tool in blocks.iter().filter(|b| b["type"] == "tool_use") {
-                events.push(AssistantEvent::Activity {
-                    label: claude_activity(tool, folder),
-                });
+                let name = tool["name"].as_str().unwrap_or_default();
+                match (name, text(tool, "id"), folder) {
+                    ("Agent" | "Task", Some(id), Some(_)) => {
+                        agents.insert(id.clone());
+                        events.push(AssistantEvent::Agent {
+                            id,
+                            label: agent_label(&tool["input"]),
+                        });
+                    }
+                    _ => events.push(AssistantEvent::Activity {
+                        label: claude_activity(tool, folder),
+                        agent: parent.clone(),
+                    }),
+                }
             }
             events
         }
@@ -187,9 +235,18 @@ pub fn claude(line: &Value, folder: Option<&Path>) -> Vec<AssistantEvent> {
             .map(|blocks| {
                 blocks
                     .iter()
-                    .filter(|b| b["type"] == "tool_result" && b["is_error"] == true)
-                    .map(|b| AssistantEvent::Activity {
-                        label: tool_problem(b),
+                    .filter(|b| b["type"] == "tool_result")
+                    .filter_map(|b| {
+                        let failed = b["is_error"] == true;
+                        let id = text(b, "tool_use_id").filter(|id| agents.remove(id));
+                        match id {
+                            Some(id) => Some(AssistantEvent::AgentDone { id, failed }),
+                            None if failed => Some(AssistantEvent::Activity {
+                                label: tool_problem(b),
+                                agent: parent.clone(),
+                            }),
+                            None => None,
+                        }
                     })
                     .collect()
             })
@@ -240,15 +297,18 @@ pub fn codex(line: &Value) -> Vec<AssistantEvent> {
                     .map(|text| vec![AssistantEvent::Message { text }])
                     .unwrap_or_default(),
                 Some("command_execution") => vec![AssistantEvent::Activity {
+                    agent: None,
                     label: format!(
                         "Ran a command: {}",
                         text(item, "command").unwrap_or_default()
                     ),
                 }],
                 Some("file_change") => vec![AssistantEvent::Activity {
+                    agent: None,
                     label: "Tried to change files, which is turned off.".into(),
                 }],
                 Some("error") => vec![AssistantEvent::Activity {
+                    agent: None,
                     label: text(item, "message")
                         .unwrap_or_else(|| "Codex reported a problem.".into()),
                 }],
@@ -281,7 +341,14 @@ mod tests {
     use serde_json::json;
 
     fn claude(line: &Value) -> Vec<AssistantEvent> {
-        super::claude(line, None)
+        super::claude(line, None, &mut HashSet::new())
+    }
+
+    fn act(label: &str, agent: Option<&str>) -> AssistantEvent {
+        AssistantEvent::Activity {
+            label: label.into(),
+            agent: agent.map(str::to_owned),
+        }
     }
 
     #[test]
@@ -303,20 +370,12 @@ mod tests {
             {"type": "tool_use", "name": "WebFetch", "input": {}}
         ]}});
         assert_eq!(
-            super::claude(&line, Some(folder)),
+            super::claude(&line, Some(folder), &mut HashSet::new()),
             [
-                AssistantEvent::Activity {
-                    label: "Read src/main.ts".into()
-                },
-                AssistantEvent::Activity {
-                    label: "Listed files matching apps/api/**/*.ts".into()
-                },
-                AssistantEvent::Activity {
-                    label: "Asked to run ls".into()
-                },
-                AssistantEvent::Activity {
-                    label: "Asked to use WebFetch, which is turned off.".into()
-                },
+                act("Read src/main.ts", None),
+                act("Listed files matching apps/api/**/*.ts", None),
+                act("Asked to run ls", None),
+                act("Asked to use WebFetch, which is turned off.", None),
             ]
         );
         let refused = json!({"type": "user", "message": {"content": [
@@ -324,11 +383,60 @@ mod tests {
             {"type": "tool_result", "content": "file text"}
         ]}});
         assert_eq!(
-            super::claude(&refused, Some(folder)),
-            [AssistantEvent::Activity {
-                label: "Not allowed or failed: Permission to read .env has been denied.".into()
+            super::claude(&refused, Some(folder), &mut HashSet::new()),
+            [act(
+                "Not allowed or failed: Permission to read .env has been denied.",
+                None
+            )]
+        );
+    }
+
+    #[test]
+    fn follows_helper_agents() {
+        let folder = Path::new("/work/app");
+        let mut agents = HashSet::new();
+        let mut parse = |line: Value| super::claude(&line, Some(folder), &mut agents);
+        assert_eq!(
+            parse(
+                json!({"type": "assistant", "parent_tool_use_id": null, "message": {"content": [
+                    {"type": "tool_use", "id": "t1", "name": "Agent", "input": {"description": "Find usages", "subagent_type": "Explore", "prompt": "…"}}
+                ]}})
+            ),
+            [AssistantEvent::Agent {
+                id: "t1".into(),
+                label: "Find usages (Explore)".into()
             }]
         );
+        assert!(parse(json!({"type": "stream_event", "parent_tool_use_id": "t1", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "x"}}})).is_empty());
+        assert_eq!(
+            parse(
+                json!({"type": "assistant", "parent_tool_use_id": "t1", "message": {"content": [
+                    {"type": "text", "text": "Looking"},
+                    {"type": "tool_use", "id": "t2", "name": "Glob", "input": {"pattern": "**/*.ts"}}
+                ]}})
+            ),
+            [act("Listed files matching **/*.ts", Some("t1"))]
+        );
+        assert_eq!(
+            parse(
+                json!({"type": "user", "parent_tool_use_id": "t1", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "t2", "is_error": true, "content": "Grep is turned off"}
+                ]}})
+            ),
+            [act("Not allowed or failed: Grep is turned off", Some("t1"))]
+        );
+        assert_eq!(
+            parse(
+                json!({"type": "user", "parent_tool_use_id": null, "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "t1", "content": "Found 3"}
+                ]}})
+            ),
+            [AssistantEvent::AgentDone {
+                id: "t1".into(),
+                failed: false
+            }]
+        );
+        assert!(agents.is_empty());
     }
 
     #[test]
@@ -364,9 +472,7 @@ mod tests {
                 AssistantEvent::Message {
                     text: "Hello".into()
                 },
-                AssistantEvent::Activity {
-                    label: "Asked to use Read, which is turned off.".into()
-                }
+                act("Asked to use Read, which is turned off.", None)
             ]
         );
         assert_eq!(

@@ -31,16 +31,31 @@ export interface Approval {
   auto: boolean;
 }
 
+/** A helper agent Claude started for part of the task, with what it did. */
+export interface HelperAgent {
+  id: string;
+  label: string;
+  status: 'running' | 'done' | 'failed';
+  activities: string[];
+}
+
+/** A reply in the order it happened: text, steps and approvals interleaved. */
+export type ReplyPart =
+  | { kind: 'text'; text: string }
+  | { kind: 'activity'; label: string }
+  | { kind: 'approval'; id: number }
+  | { kind: 'agent'; agent: HelperAgent };
+
 export interface ChatMessage {
   id: number;
   role: 'user' | 'assistant';
-  /** Finished text; for a reply being written, the messages completed so far. */
+  /** All finished text, for copying; `parts` keeps it in order with the steps. */
   text: string;
   /** Text streamed since the last completed message. */
   pending: string;
   attachments: string[];
   status: 'streaming' | 'done' | 'failed' | 'cancelled';
-  activities: string[];
+  parts: ReplyPart[];
   approvals: Approval[];
   /** What a running reply is doing, for the status line. */
   step: 'thinking' | 'writing' | 'running';
@@ -335,6 +350,16 @@ export const useAssistant = defineStore('assistant', () => {
     for (const approval of reply.approvals) if (approval.status === 'pending') approval.status = 'expired';
   }
 
+  function findAgent(reply: ChatMessage, id: string): HelperAgent | undefined {
+    for (const part of reply.parts) if (part.kind === 'agent' && part.agent.id === id) return part.agent;
+    return undefined;
+  }
+
+  /** A finished turn leaves no helper agent running. */
+  function settleAgents(reply: ChatMessage, status: 'done' | 'failed'): void {
+    for (const part of reply.parts) if (part.kind === 'agent' && part.agent.status === 'running') part.agent.status = status;
+  }
+
   function apply(reply: ChatMessage, event: AssistantEvent, usedDefault: boolean): void {
     switch (event.type) {
       case 'session':
@@ -350,16 +375,30 @@ export const useAssistant = defineStore('assistant', () => {
         break;
       case 'message':
         reply.text = reply.text ? `${reply.text}\n\n${event.text}` : event.text;
+        reply.parts.push({ kind: 'text', text: event.text });
         reply.pending = '';
         reply.step = 'thinking';
         break;
-      case 'activity':
-        reply.activities.push(event.label);
+      case 'activity': {
+        const agent = event.agent === null ? undefined : findAgent(reply, event.agent);
+        if (agent) agent.activities.push(event.label);
+        else reply.parts.push({ kind: 'activity', label: event.label });
         reply.step = 'thinking';
         break;
+      }
+      case 'agent':
+        reply.parts.push({ kind: 'agent', agent: { id: event.id, label: event.label, status: 'running', activities: [] } });
+        reply.step = 'thinking';
+        break;
+      case 'agentDone': {
+        const agent = findAgent(reply, event.id);
+        if (agent) agent.status = event.failed ? 'failed' : 'done';
+        break;
+      }
       case 'approval': {
         reply.step = 'thinking';
         reply.approvals.push({ id: event.id, proposal: event.proposal, status: 'pending', auto: false });
+        reply.parts.push({ kind: 'approval', id: event.id });
         // The reactive copy, so later status changes re-render.
         const approval = reply.approvals[reply.approvals.length - 1];
         if (approval && canAutoAccept(approval)) void decide(approval, true, true);
@@ -369,12 +408,14 @@ export const useAssistant = defineStore('assistant', () => {
         reply.usage = event.usage;
         reply.status = 'done';
         expirePending(reply);
+        settleAgents(reply, 'done');
         runId.value = null;
         break;
       case 'failed':
         reply.error = event.message;
         reply.status = 'failed';
         expirePending(reply);
+        settleAgents(reply, 'failed');
         runId.value = null;
         break;
     }
@@ -399,7 +440,7 @@ export const useAssistant = defineStore('assistant', () => {
     }
     const chosen = provider.value;
     const chosenModel = model.value || null;
-    const base = { pending: '', activities: [], approvals: [], step: 'thinking' as const, usage: null, error: null };
+    const base = { pending: '', parts: [], approvals: [], step: 'thinking' as const, usage: null, error: null };
     messages.value.push({ ...base, id: nextId++, role: 'user', text, attachments: attachments.value.map(attachmentLabel), status: 'done', model: null });
     messages.value.push({ ...base, id: nextId++, role: 'assistant', text: '', attachments: [], status: 'streaming', model: chosenModel });
     // The reactive copy, so updates from the channel re-render.
@@ -432,6 +473,7 @@ export const useAssistant = defineStore('assistant', () => {
     if (reply?.status === 'streaming') {
       reply.status = 'cancelled';
       expirePending(reply);
+      settleAgents(reply, 'failed');
     }
     if (id !== null) await ipc.assistantCancel(id).catch(() => undefined);
   }

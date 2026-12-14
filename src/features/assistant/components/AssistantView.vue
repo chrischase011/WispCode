@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUp, CircleAlert, Copy, FileText, LoaderCircle, Paperclip, SquarePen, Square, TextSelect, X } from 'lucide-vue-next';
+import { ArrowUp, Bot, ChevronRight, CircleAlert, Copy, FileText, LoaderCircle, Paperclip, SquarePen, Square, TextSelect, X } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { renderMarkdown } from '@/features/markdown/render';
 import { ipc } from '@/services/ipc';
@@ -10,6 +10,7 @@ import { useNotices } from '@/stores/notices';
 import { usePrompt } from '@/stores/prompt';
 import { useWorkspace } from '@/stores/workspace';
 import type { AssistantAccess, AssistantProvider, AssistantUsage } from '@/types/ipc';
+import { agentStatus, blocks } from '../blocks';
 import { attachmentLabel } from '../context';
 import ApprovalCard from './ApprovalCard.vue';
 import { isModelName, MODEL_PRESETS } from '../models';
@@ -118,12 +119,12 @@ function usageText(usage: AssistantUsage | null): string {
 }
 
 // Replies are rendered once finished; streaming text stays plain so each delta is cheap.
-const rendered = new Map<number, { text: string; html: string }>();
-function html(message: ChatMessage): string {
-  const cached = rendered.get(message.id);
-  if (cached?.text === message.text) return cached.html;
-  const out = renderMarkdown(message.text);
-  rendered.set(message.id, { text: message.text, html: out });
+const rendered = new Map<string, { text: string; html: string }>();
+function html(key: string, text: string): string {
+  const cached = rendered.get(key);
+  if (cached?.text === text) return cached.html;
+  const out = renderMarkdown(text);
+  rendered.set(key, { text, html: out });
   return out;
 }
 
@@ -168,7 +169,7 @@ function nearBottom(): boolean {
 watch(
   () => {
     const last = assistant.messages[assistant.messages.length - 1];
-    return [assistant.messages.length, last?.text.length, last?.pending.length, last?.status, last?.approvals.length];
+    return [assistant.messages.length, last?.text.length, last?.pending.length, last?.status, last?.parts.length];
   },
   () => {
     if (!nearBottom()) return;
@@ -229,24 +230,47 @@ onMounted(() => {
             </ul>
           </template>
           <template v-else>
-            <!-- eslint-disable-next-line vue/no-v-html -- sanitized by renderMarkdown -->
-            <div v-if="message.text" class="reply" v-html="html(message)"></div>
-            <p v-if="message.pending" class="streaming">{{ message.pending }}</p>
-            <p v-for="(activity, i) in message.activities" :key="i" class="activity">{{ activity }}</p>
-            <div v-if="message.approvals.length > 0" class="approvals">
+            <template v-for="block in blocks(message)" :key="block.key">
+              <!-- eslint-disable-next-line vue/no-v-html -- sanitized by renderMarkdown -->
+              <div v-if="block.kind === 'text'" class="reply" v-html="html(block.key, block.text)"></div>
               <ApprovalCard
-                v-for="a in message.approvals"
-                :key="a.id"
-                :approval="a"
-                :blocked="assistant.blockedReason(a)"
-                @decide="assistant.decide(a, $event)"
-                @allow="assistant.allowSimilar(a)"
-                @undo="assistant.undo(a)"
+                v-else-if="block.kind === 'card'"
+                class="card"
+                :approval="block.approval"
+                :blocked="assistant.blockedReason(block.approval)"
+                @decide="assistant.decide(block.approval, $event)"
+                @allow="assistant.allowSimilar(block.approval)"
+                @undo="assistant.undo(block.approval)"
               />
-              <button v-if="pendingCount(message) > 1" type="button" class="btn accept-all" @click="assistant.acceptAll(message)">
-                Accept All ({{ pendingCount(message) }})
-              </button>
-            </div>
+              <details v-else-if="block.kind === 'agent'" class="fold agent">
+                <summary>
+                  <ChevronRight class="chevron" :size="12" :stroke-width="2" aria-hidden="true" />
+                  <LoaderCircle v-if="block.agent.status === 'running'" class="spin" :size="12" :stroke-width="1.75" aria-hidden="true" />
+                  <Bot v-else :size="12" :stroke-width="1.75" aria-hidden="true" />
+                  <span class="fold-label">{{ block.agent.label }}</span>
+                  <span class="fold-count">{{ agentStatus(block.agent) }}</span>
+                </summary>
+                <ul class="fold-list">
+                  <li v-for="(label, i) in block.agent.activities" :key="i">{{ label }}</li>
+                  <li v-if="block.agent.activities.length === 0">No steps yet.</li>
+                </ul>
+              </details>
+              <p v-else-if="block.labels.length === 1" class="activity">{{ block.labels[0] }}</p>
+              <details v-else class="fold">
+                <summary>
+                  <ChevronRight class="chevron" :size="12" :stroke-width="2" aria-hidden="true" />
+                  <span class="fold-count">{{ block.labels.length }} steps</span>
+                  <span class="fold-label">{{ block.labels[block.labels.length - 1] }}</span>
+                </summary>
+                <ul class="fold-list">
+                  <li v-for="(label, i) in block.labels" :key="i">{{ label }}</li>
+                </ul>
+              </details>
+            </template>
+            <p v-if="message.pending" class="streaming">{{ message.pending }}</p>
+            <button v-if="pendingCount(message) > 1" type="button" class="btn accept-all" @click="assistant.acceptAll(message)">
+              Accept All ({{ pendingCount(message) }})
+            </button>
             <p v-if="message.error" class="problem" role="alert">
               <CircleAlert :size="13" :stroke-width="1.75" aria-hidden="true" /><span>{{ message.error }}</span>
             </p>
@@ -751,15 +775,87 @@ onMounted(() => {
   }
 }
 
-.approvals {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.card,
+.accept-all {
   margin-top: var(--space-2);
 }
 
-.accept-all {
-  align-self: flex-start;
+.reply + .reply,
+.fold + .reply,
+.activity + .reply,
+.card + .reply {
+  margin-top: var(--space-2);
+}
+
+.fold {
+  margin-top: 4px;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 1px 0;
+    border-radius: var(--radius-sm);
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &:hover {
+      color: var(--ink);
+    }
+
+    svg {
+      flex: none;
+    }
+  }
+
+  &[open] .chevron {
+    transform: rotate(90deg);
+  }
+}
+
+.chevron {
+  transition: transform var(--duration) var(--ease-out);
+}
+
+.agent summary {
+  color: var(--ink);
+}
+
+.fold-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fold-count {
+  flex: none;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent .fold-count::before {
+  content: '·';
+  margin-right: 6px;
+}
+
+.fold-list {
+  margin: 2px 0 0 5px;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--line);
+  list-style: none;
+  overflow-wrap: anywhere;
+
+  li {
+    padding: 1px 0;
+  }
 }
 
 .disclosure {
@@ -780,6 +876,10 @@ onMounted(() => {
 @media (prefers-reduced-motion: reduce) {
   .spin {
     animation: none;
+  }
+
+  .chevron {
+    transition: none;
   }
 }
 </style>

@@ -1,13 +1,14 @@
 //! Claude Code asks before each file change through a PreToolUse HTTP hook. This is
 //! the endpoint: it listens on the loopback interface only, accepts a request only
 //! with the token of a running message, and answers once the person has decided.
+//! The hook also fires inside helper agents, so it gates which agents may start.
 
 use std::collections::hash_map::RandomState;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -16,7 +17,8 @@ use serde_json::{json, Value};
 use tauri::ipc::Channel;
 
 use super::events::AssistantEvent;
-use super::review::{claude_change, Proposal, Reviews};
+use super::is_secret;
+use super::review::{claude_change, relative_in, Proposal, Reviews};
 use crate::error::{AppError, AppResult};
 
 const MAX_HEADER_BYTES: usize = 16 * 1024;
@@ -28,6 +30,8 @@ pub const TOKEN_VAR: &str = "WISPCODE_HOOK_TOKEN";
 pub struct HookRun {
     pub run: u64,
     pub root: PathBuf,
+    /// False for read-only access: file changes and commands are refused outright.
+    pub edits: bool,
     pub events: Channel<AssistantEvent>,
 }
 
@@ -95,10 +99,12 @@ impl HookServer {
     }
 }
 
-/// The `--settings` JSON that sends file changes and commands to this server. The token
-/// is read from the environment, so it never appears on a command line.
-const MATCHER: &str = "Edit|Write|Bash|PowerShell";
+/// Tools the hook sees. Task is the old name of Agent. Grep is listed only to refuse it,
+/// since helper agents may be given it even when the main conversation is not.
+const MATCHER: &str = "Read|Edit|Write|Bash|PowerShell|Agent|Task|Grep";
 
+/// The `--settings` JSON that sends tool calls to this server. The token is read from
+/// the environment, so it never appears on a command line.
 pub fn settings(port: u16) -> String {
     json!({
         "hooks": {
@@ -242,6 +248,70 @@ fn claude_command(input: &Value) -> Result<Proposal, String> {
 
 const MAX_COMMAND_BYTES: usize = 16 * 1024;
 
+/// Built-in agent types only: custom agents can bring their own hooks, tools and MCP servers.
+const AGENT_TYPES: [&str; 3] = ["general-purpose", "Explore", "Plan"];
+
+fn claude_agent(input: &Value) -> Result<(), String> {
+    if input["run_in_background"].as_bool().unwrap_or(false) {
+        return Err(
+            "Background agents are not allowed in WispCode. Run the agent in the foreground."
+                .into(),
+        );
+    }
+    let kind = input["subagent_type"].as_str().unwrap_or("general-purpose");
+    if AGENT_TYPES.contains(&kind) {
+        Ok(())
+    } else {
+        Err(format!(
+            "WispCode allows only the general-purpose, Explore and Plan agents, not {kind}."
+        ))
+    }
+}
+
+/// Folder files only, and never one that may hold secrets.
+fn file_problem(root: &Path, input: &Value) -> Option<&'static str> {
+    let raw = input["file_path"].as_str().unwrap_or_default();
+    match relative_in(root, raw) {
+        None => Some("Only files inside the open folder can be used."),
+        Some((full, _)) => full
+            .strip_prefix(root)
+            .ok()
+            .filter(|relative| !is_secret(relative))
+            .is_none()
+            .then_some("This file may hold secrets, so WispCode blocks it."),
+    }
+}
+
+/// Lets the call go on to Claude Code's own permission checks.
+const PASS: &str = "{}";
+
+/// Answers tool calls that need no review by the person: reads, agents, Grep, and
+/// anything beyond read-only access. None means the call is put to the person.
+fn gate(tool: &str, input: &Value, root: &Path, edits: bool) -> Option<String> {
+    if matches!(tool, "Read" | "Edit" | "Write") {
+        if let Some(problem) = file_problem(root, input) {
+            return Some(decision(false, problem));
+        }
+    }
+    match tool {
+        "Read" => Some(PASS.to_owned()),
+        "Agent" | "Task" => Some(match claude_agent(input) {
+            Ok(()) => decision(true, "WispCode allows this helper agent."),
+            Err(reason) => decision(false, &reason),
+        }),
+        "Grep" => Some(decision(
+            false,
+            "Grep is turned off in WispCode. Use Glob to find files and Read to read them.",
+        )),
+        "Edit" | "Write" | "Bash" | "PowerShell" if !edits => Some(decision(
+            false,
+            "This chat can only read files. It cannot change files or run commands.",
+        )),
+        "Edit" | "Write" | "Bash" | "PowerShell" => None,
+        _ => Some(decision(false, "This tool is turned off in WispCode.")),
+    }
+}
+
 fn handle(stream: TcpStream, runs: &Runs, reviews: &Reviews) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let Some(request) = read_request(&stream) else {
@@ -270,6 +340,10 @@ fn handle(stream: TcpStream, runs: &Runs, reviews: &Reviews) {
     };
     let tool = body["tool_name"].as_str().unwrap_or_default();
     let input = &body["tool_input"];
+    if let Some(reply) = gate(tool, input, &run.root, run.edits) {
+        respond(&stream, "200 OK", &reply);
+        return;
+    }
     let (snapshots, proposal) = if matches!(tool, "Bash" | "PowerShell") {
         match claude_command(input) {
             Ok(proposal) => (Vec::new(), proposal),
@@ -339,6 +413,52 @@ mod tests {
     }
 
     #[test]
+    fn allows_only_built_in_foreground_agents() {
+        assert!(claude_agent(&json!({ "description": "Find usages", "prompt": "x" })).is_ok());
+        assert!(claude_agent(&json!({ "subagent_type": "Explore" })).is_ok());
+        assert!(claude_agent(&json!({ "subagent_type": "Plan" })).is_ok());
+        assert!(claude_agent(&json!({ "subagent_type": "my-agent" })).is_err());
+        assert!(
+            claude_agent(&json!({ "subagent_type": "Explore", "run_in_background": true }))
+                .is_err()
+        );
+    }
+
+    fn allowed(reply: &str) -> bool {
+        let value: Value = serde_json::from_str(reply).unwrap();
+        value["hookSpecificOutput"]["permissionDecision"] == "allow"
+    }
+
+    #[test]
+    fn gates_agents_grep_and_read_only_chats() {
+        let dir = std::env::temp_dir().join(format!("wisp-hook-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let root = dunce::canonicalize(&dir).unwrap();
+        let file = |name: &str| json!({ "file_path": root.join(name).to_string_lossy() });
+        let gate = |tool: &str, input: &Value, edits: bool| gate(tool, input, &root, edits);
+        let agent = json!({ "subagent_type": "Explore" });
+        assert!(allowed(&gate("Agent", &agent, false).unwrap()));
+        assert!(allowed(&gate("Task", &agent, true).unwrap()));
+        assert!(!allowed(&gate("Grep", &json!({}), true).unwrap()));
+        assert!(!allowed(
+            &gate("Bash", &json!({ "command": "ls" }), false).unwrap()
+        ));
+        assert!(!allowed(&gate("Write", &file("src/a.ts"), false).unwrap()));
+        assert!(!allowed(&gate("WebFetch", &json!({}), true).unwrap()));
+        assert_eq!(gate("Read", &file("src/a.ts"), false).unwrap(), PASS);
+        assert!(!allowed(&gate("Read", &file(".env"), false).unwrap()));
+        assert!(!allowed(
+            &gate("Edit", &file("src/.env.local"), true).unwrap()
+        ));
+        assert!(!allowed(
+            &gate("Read", &json!({ "file_path": "../outside.txt" }), false).unwrap()
+        ));
+        assert!(gate("Edit", &file("src/a.ts"), true).is_none());
+        assert!(gate("Bash", &json!({ "command": "ls" }), true).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn makes_distinct_tokens() {
         let a = new_token();
         assert_eq!(a.len(), 32);
@@ -349,7 +469,7 @@ mod tests {
     fn hook_settings_keep_the_token_out_of_the_url() {
         let settings: Value = serde_json::from_str(&settings(4321)).unwrap();
         let hook = &settings["hooks"]["PreToolUse"][0];
-        assert_eq!(hook["matcher"], "Edit|Write|Bash|PowerShell");
+        assert_eq!(hook["matcher"], MATCHER);
         assert_eq!(
             hook["hooks"][0]["url"],
             "http://127.0.0.1:4321/pre-tool-use"

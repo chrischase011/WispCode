@@ -18,6 +18,15 @@ Codex reads files only by running commands, so it has no read-only level.
 
 At every level, Claude's file tools are blocked from reading or editing files that often hold secrets, such as `.env` files, private keys and credential files. A command can still read them, so check each command before you accept it.
 
+## Helper agents
+
+With **Read this folder** or **Read and edit this folder**, Claude can start helper agents for part of a task, such as a broad search. Each one shows in the chat with its steps folded under it.
+
+- Only Claude Code's built-in general-purpose, Explore and Plan agents can start. Custom agents from `.claude/agents` folders are refused, because they can bring their own tools, hooks and servers.
+- Helper agents run in the foreground. Background agents are refused.
+- A helper agent has the same tools and limits as the chat, and its changes and commands are reviewed the same way.
+- Codex has no helper agents in WispCode.
+
 ## Reviewing changes
 
 With **Read and edit this folder**, each proposed change appears in the chat as a diff:
@@ -29,6 +38,8 @@ With **Read and edit this folder**, each proposed change appears in the chat as 
 - A change that is still waiting when the reply ends, or after 30 minutes, expires and is not written.
 
 The assistant can also ask to run a command. The request shows the command, and the command runs only after you accept it. Background commands are refused.
+
+The reply keeps its order: text, steps and changes appear as they happened, so the final answer comes after the last step. Steps such as files read and commands run without asking are folded into one line, which you can expand.
 
 ## Auto-approve
 
