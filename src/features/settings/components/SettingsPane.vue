@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleAlert, X } from 'lucide-vue-next';
+import { CircleAlert, ShieldCheck } from 'lucide-vue-next';
 import { computed, onMounted, ref } from 'vue';
 import { commands } from '@/services/commands';
 import { useDialog } from '@/stores/dialog';
@@ -8,6 +8,7 @@ import { useThemes } from '@/stores/themes';
 import { useWorkspace } from '@/stores/workspace';
 import { useTerminals } from '@/stores/terminals';
 import { DEFAULT_FONT_FAMILY, type SettingKey } from '../schema';
+import TrustedFoldersDialog from './TrustedFoldersDialog.vue';
 
 const settings = useSettings();
 const themes = useThemes();
@@ -15,6 +16,7 @@ const dialog = useDialog();
 const workspace = useWorkspace();
 
 const terminals = useTerminals();
+const trustOpen = ref(false);
 
 onMounted(() => {
   void workspace.refreshTrusted();
@@ -325,15 +327,14 @@ const lightThemes = computed(() => themes.all.filter((t) => t.palette.scheme ===
       <fieldset class="group">
         <legend>Workspace trust</legend>
         <p class="help">Language servers and assistants run only in trusted folders. Subfolders of a trusted folder are trusted too.</p>
-        <ul v-if="workspace.trustedFolders.length" class="trusted" aria-label="Trusted folders">
-          <li v-for="folder in workspace.trustedFolders" :key="folder" class="trusted-row">
-            <span class="trusted-path" :title="folder">{{ folder }}</span>
-            <button type="button" class="icon-btn" :aria-label="`Stop trusting ${folder}`" title="Stop trusting" @click="workspace.removeTrusted(folder)">
-              <X :size="14" :stroke-width="1.75" aria-hidden="true" />
-            </button>
-          </li>
-        </ul>
-        <p v-else class="help">No folders are trusted.</p>
+        <div class="actions">
+          <button type="button" class="btn" aria-haspopup="dialog" @click="trustOpen = true">
+            <ShieldCheck :size="14" :stroke-width="1.75" aria-hidden="true" />
+            Manage trusted folders
+            <span class="badge">{{ workspace.trustedFolders.length }}</span>
+          </button>
+        </div>
+        <TrustedFoldersDialog :open="trustOpen" @close="trustOpen = false" />
       </fieldset>
 
       <div class="footer">
@@ -474,32 +475,8 @@ input[type='radio'] {
 .footer {
   padding-top: var(--space-2);
 }
-.trusted {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.trusted-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 26px;
-  padding-left: var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--ground-hover);
-}
-
-.trusted-path {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-code);
-  font-size: var(--text-xs);
+.badge {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
 }
 </style>
