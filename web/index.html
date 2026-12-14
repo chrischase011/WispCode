@@ -30,6 +30,7 @@
         <li><a href="#editor">Editor</a></li>
         <li><a href="#tools">Tools</a></li>
         <li><a href="#assistants">Assistants</a></li>
+        <li><a href="#privacy">Privacy</a></li>
         <li><a href="#download">Download</a></li>
         <li><a href="https://github.com/chrischase011/WispCode">GitHub</a></li>
       </ul>
@@ -59,10 +60,10 @@
 
         <div class="hunk" aria-hidden="true">@@ -a usual editor +WispCode @@</div>
         <ol class="diff">
-          <li class="del"><span class="ln">1</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>Sign in before you can edit.</li>
-          <li class="del"><span class="ln">2</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>Send usage data home.</li>
-          <li class="del"><span class="ln">3</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>Keep a cloud service running.</li>
-          <li class="del"><span class="ln">4</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>Start helpers you never asked for.</li>
+          <li class="del"><span class="ln">1</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>An account to sign up for.</li>
+          <li class="del"><span class="ln">2</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>Usage data sent home.</li>
+          <li class="del"><span class="ln">3</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>A cloud service kept running.</li>
+          <li class="del"><span class="ln">4</span><span class="mk" aria-hidden="true">−</span><span class="sr">Removed: </span>Helpers you never asked for.</li>
           <li class="add"><span class="ln">1</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Open a folder and edit, offline.</li>
           <li class="add"><span class="ln">2</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Nothing runs until you ask for it.</li>
           <li class="add"><span class="ln">3</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>A prompt before unsaved work is lost.</li>
@@ -70,44 +71,50 @@
         </ol>
       </div>
 
-      <p class="others" id="other-platforms">Also for macOS and Linux: <a href="#download">see all downloads</a>.</p>
+      <p class="others" id="other-platforms">For Windows, macOS and Linux. <a href="#download">See all downloads</a>.</p>
     </section>
 
     <section class="hunk-section" id="editor" aria-labelledby="editor-title">
-      <p class="hunk-line" aria-hidden="true">@@ editor @@</p>
-      <h2 id="editor-title">The editor, and nothing in the way.</h2>
+      <div class="pane">
+        <div class="pane-head"><h2 id="editor-title">The editor, and nothing in the way.</h2></div>
+        <div class="hunk" aria-hidden="true">@@ +5,4 @@ editor</div>
+        <ol class="diff prose">
+          <li class="add"><span class="ln">5</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Monaco editing with split groups, pinned tabs and a dot on every unsaved tab.</li>
+          <li class="add"><span class="ln">6</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Atomic saves, Auto Save, and a warning when a file changes on disk.</li>
+          <li class="add"><span class="ln">7</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>A command palette, and a keyboard shortcut for every command.</li>
+          <li class="add"><span class="ln">8</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Graphite Dark and Light, High Contrast, and your own themes with a contrast check.</li>
+        </ol>
+      </div>
       <figure class="shot">
         <img src="images/wispcode-editor.png" width="1296" height="829" alt="WispCode with the WispCode source folder open: a file tree with Git status letters, a pnpm-lock.yaml tab in the editor, and a status bar showing the branch, Saved, cursor position, encoding and language." loading="lazy" decoding="async">
         <figcaption>WispCode 1.0.0 on Windows, with its own source folder open. Ignored folders are dimmed; changed files carry Git letters.</figcaption>
       </figure>
-      <ul class="lines">
-        <li><span class="mk" aria-hidden="true">+</span>Monaco editing with split groups, pinned tabs and a dot on every unsaved tab.</li>
-        <li><span class="mk" aria-hidden="true">+</span>Atomic saves, Auto Save, and warnings when a file changes on disk.</li>
-        <li><span class="mk" aria-hidden="true">+</span>A command palette and a keyboard shortcut for every command.</li>
-        <li><span class="mk" aria-hidden="true">+</span>Graphite Dark and Light, High Contrast, and your own themes with a contrast check.</li>
-      </ul>
     </section>
 
     <section class="hunk-section" id="tools" aria-labelledby="tools-title">
-      <p class="hunk-line" aria-hidden="true">@@ tools @@</p>
-      <h2 id="tools-title">The tools you reach for, built in.</h2>
-      <dl class="tools">
-        <div><dt>Terminal</dt><dd>Multiple sessions in your own shell, with saved profiles and clickable file links.</dd></div>
-        <div><dt>Search</dt><dd>Project-wide search with regular expressions and file filters. Replace with an inline preview, and skip files with unsaved edits.</dd></div>
-        <div><dt>Git</dt><dd>Side-by-side or inline diffs, stage, unstage, discard and commit, and change markers in the margin.</dd></div>
-        <div><dt>Language servers</dt><dd>Completions, hover, diagnostics, go to definition, rename and formatting through the servers you install.</dd></div>
-      </dl>
-      <p class="note">Untrusted folders open in Restricted Mode: Git, language servers and assistants stay off until you trust the folder.</p>
+      <div class="pane">
+        <div class="pane-head"><h2 id="tools-title">The tools you reach for, built in.</h2></div>
+        <div class="hunk" aria-hidden="true">@@ +9,4 @@ tools</div>
+        <ol class="diff prose">
+          <li class="add"><span class="ln">9</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span><span><strong>Terminal:</strong> multiple sessions in your own shell, with saved profiles and clickable file links.</span></li>
+          <li class="add"><span class="ln">10</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span><span><strong>Search:</strong> regular expressions and file filters across the folder, and replace with an inline preview.</span></li>
+          <li class="add"><span class="ln">11</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span><span><strong>Git:</strong> side-by-side or inline diffs, stage, unstage, discard and commit, and change markers in the margin.</span></li>
+          <li class="add"><span class="ln">12</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span><span><strong>Language servers:</strong> completions, hover, diagnostics, go to definition, rename and formatting, through the servers you install.</span></li>
+        </ol>
+      </div>
     </section>
 
     <section class="hunk-section" id="assistants" aria-labelledby="assistants-title">
-      <p class="hunk-line" aria-hidden="true">@@ assistants @@</p>
-      <h2 id="assistants-title">AI when you ask. Every change reviewed.</h2>
       <div class="split">
-        <div class="copy">
-          <p>Claude Code and Codex can sit in a pane beside the editor, using your own installed and signed-in CLI. Nothing starts until you send a message, and Settings turns the pane off.</p>
-          <p>You choose what each chat may use: only the files you attach, the folder to read, or the folder to read and edit. Each change arrives as a diff to accept or reject, with Undo after. Commands wait for your approval.</p>
-          <p class="note">Codex folder access is experimental in 1.0.</p>
+        <div class="pane">
+          <div class="pane-head"><h2 id="assistants-title">AI when you ask. Every change reviewed.</h2></div>
+          <div class="hunk" aria-hidden="true">@@ +13,4 @@ assistants</div>
+          <ol class="diff prose">
+            <li class="add"><span class="ln">13</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Claude Code or Codex in a pane beside the editor, using your own installed and signed-in CLI.</li>
+            <li class="add"><span class="ln">14</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Each chat uses only what you allow: attached files, the folder to read, or the folder to read and edit.</li>
+            <li class="add"><span class="ln">15</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Every change arrives as a diff to accept or reject, with Undo after. Commands wait for your approval.</li>
+            <li class="add"><span class="ln">16</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Nothing starts until you send a message, and Settings turns the pane off. Codex folder access is experimental.</li>
+          </ol>
         </div>
         <figure class="card-demo">
           <div class="card" aria-hidden="true">
@@ -133,17 +140,34 @@
       </div>
     </section>
 
-    <section class="hunk-section download" id="download" aria-labelledby="download-title">
-      <p class="hunk-line" aria-hidden="true">@@ download @@</p>
-      <h2 id="download-title">Download WispCode <span data-version>1.0.0</span></h2>
-      <p class="status" id="download-status" aria-live="polite">Loading the latest release from GitHub…</p>
-      <table class="assets" id="assets">
-        <caption class="sr">Installers in the latest release</caption>
-        <thead><tr><th scope="col">Platform</th><th scope="col">File</th><th scope="col" class="num">Size</th></tr></thead>
-        <tbody id="asset-rows">
-          <tr><td>Windows, macOS, Linux</td><td><a href="https://github.com/chrischase011/WispCode/releases/latest">All files on GitHub</a></td><td class="num"></td></tr>
-        </tbody>
-      </table>
+    <section class="hunk-section" id="privacy" aria-labelledby="privacy-title">
+      <div class="pane">
+        <div class="pane-head"><h2 id="privacy-title">Your code stays yours.</h2></div>
+        <div class="hunk" aria-hidden="true">@@ +17,4 @@ privacy</div>
+        <ol class="diff prose">
+          <li class="add"><span class="ln">17</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>No account and no telemetry. Nothing to sign up for, and nothing sent home.</li>
+          <li class="add"><span class="ln">18</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>File access is limited to the folder you open.</li>
+          <li class="add"><span class="ln">19</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Untrusted folders open in Restricted Mode: Git, language servers and assistants stay off until you trust the folder.</li>
+          <li class="add"><span class="ln">20</span><span class="mk" aria-hidden="true">+</span><span class="sr">Added: </span>Claude's file tools are blocked from files that often hold secrets, such as .env files and private keys.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="hunk-section" id="download" aria-labelledby="download-title">
+      <div class="pane">
+        <div class="pane-head">
+          <h2 id="download-title">Download WispCode <span data-version>1.0.0</span></h2>
+          <a class="changelog" id="release-notes" href="https://github.com/chrischase011/WispCode/blob/main/CHANGELOG.md">What's new in <span data-version>1.0.0</span></a>
+        </div>
+        <p class="status" id="download-status" aria-live="polite">Loading the latest release from GitHub…</p>
+        <table class="assets" id="assets">
+          <caption class="sr">Installers in the latest release</caption>
+          <thead><tr><th scope="col">File</th><th scope="col" class="num">Size</th><th scope="col">Platform</th></tr></thead>
+          <tbody id="asset-rows">
+            <tr><td><a href="https://github.com/chrischase011/WispCode/releases/latest">All files on GitHub</a></td><td class="num"></td><td>Windows, macOS, Linux</td></tr>
+          </tbody>
+        </table>
+      </div>
       <div class="unsigned">
         <h3>The installers are not code-signed yet</h3>
         <ul>
@@ -151,6 +175,7 @@
           <li><strong>macOS:</strong> the first launch is blocked. Open System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
           <li><strong>Linux:</strong> install the .deb package, or make the .AppImage executable and run it.</li>
         </ul>
+        <p class="note">Windows is the tested platform. The macOS and Linux builds are made automatically for each release and have not been tested by hand yet.</p>
       </div>
     </section>
   </main>
