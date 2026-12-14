@@ -10,6 +10,7 @@ src-tauri/gen/schemas/
 
 # Test and coverage output
 coverage/
+scripts/bench/results.csv
 
 # Editor and OS files
 .DS_Store
