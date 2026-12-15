@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Language servers
+
+- The TypeScript server uses about 110 MB less memory. WispCode now runs one `tsserver` instead of two, and it no longer downloads `@types` packages from npm in the background. Install the types a project needs with your package manager.
+
 ## 1.1.0
 
 ### Assistant

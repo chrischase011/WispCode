@@ -1,3 +1,4 @@
+import type { LSPAny } from 'vscode-languageserver-protocol';
 import type { LanguageServerId } from '@/types/ipc';
 
 export interface ServerInfo {
@@ -7,6 +8,7 @@ export interface ServerInfo {
   languages: readonly string[];
   /** How to install a server the backend will find on PATH. */
   install: string;
+  initializationOptions?: LSPAny;
 }
 
 export const SERVERS: readonly ServerInfo[] = [
@@ -15,6 +17,8 @@ export const SERVERS: readonly ServerInfo[] = [
     name: 'TypeScript',
     languages: ['typescript', 'javascript'],
     install: 'npm install -g typescript typescript-language-server',
+    // One tsserver instead of two, and no background @types downloads from npm.
+    initializationOptions: { disableAutomaticTypingAcquisition: true, tsserver: { useSyntaxServer: 'never' } },
   },
   {
     id: 'rust',

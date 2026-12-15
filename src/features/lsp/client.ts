@@ -288,6 +288,7 @@ export class LanguageClient {
       // eslint-disable-next-line @typescript-eslint/no-deprecated
       rootUri: uris.folder,
       workspaceFolders: [{ uri: uris.folder, name: this.server.name }],
+      initializationOptions: this.server.initializationOptions,
       capabilities: {
         general: { positionEncodings: ['utf-16'] },
         window: { workDoneProgress: true },
