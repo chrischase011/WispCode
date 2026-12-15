@@ -4,7 +4,8 @@
 
 .DESCRIPTION
   Each run launches the editor on -Repo with -File open, waits until the window title
-  shows the file, lets it settle, then samples the whole process tree it started
+  shows the file, samples CPU once a second while it settles (language server indexing),
+  then samples idle memory and CPU of the whole process tree it started
   (WebView2, helpers and language servers included). The first run is a warm-up and is
   not recorded. Only processes this script started are closed.
 
@@ -24,9 +25,11 @@ param(
   [Parameter(Mandatory)][string]$File,
   [Parameter(Mandatory)][ValidateSet('On', 'Off')][string]$LanguageServers,
   [int]$Runs = 5,
-  [int]$SettleSeconds = 45,
+  [int]$SettleSeconds = 90,
   [int]$IdleSeconds = 30,
   [int]$TimeoutSeconds = 90,
+  # A one-second sample above this share of the machine counts as busy, e.g. indexing.
+  [double]$BusyPercent = 1.0,
   # Prepended to PATH for the editor only, e.g. a folder holding typescript-language-server.
   [string]$ServerPath = '',
   [string]$Out = ''
@@ -55,6 +58,37 @@ function Get-Tree([int]$RootId) {
     }
   } while ($added)
   @($ids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+}
+
+# Samples the tree's CPU once a second for $Seconds; per-process deltas, so processes started mid-window count from their start.
+function Measure-Settle([int]$RootId, [int]$Seconds) {
+  $last = @{}
+  foreach ($id in Get-Tree $RootId) { $last[$id] = Get-CpuSeconds @($id) }
+  $clock = [System.Diagnostics.Stopwatch]::StartNew()
+  $prev = 0.0
+  $total = 0.0
+  $peak = 0.0
+  $settledAt = 0.0
+  while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
+    Start-Sleep -Milliseconds 1000
+    $delta = 0.0
+    foreach ($id in Get-Tree $RootId) {
+      $now = Get-CpuSeconds @($id)
+      $delta += $now - $(if ($last.ContainsKey($id)) { $last[$id] } else { 0.0 })
+      $last[$id] = $now
+    }
+    $elapsed = $clock.Elapsed.TotalSeconds
+    $percent = 100 * $delta / (($elapsed - $prev) * [Environment]::ProcessorCount)
+    $prev = $elapsed
+    $total += $delta
+    if ($percent -gt $peak) { $peak = $percent }
+    if ($percent -ge $BusyPercent) { $settledAt = $elapsed }
+  }
+  [pscustomobject]@{
+    busyCpuPercent = [math]::Round(100 * $total / ($clock.Elapsed.TotalSeconds * [Environment]::ProcessorCount), 2)
+    peakCpuPercent = [math]::Round($peak, 1)
+    settledS       = [math]::Round($settledAt, 0)
+  }
 }
 
 function Get-CpuSeconds([int[]]$Ids) {
@@ -183,7 +217,7 @@ function Invoke-Run([int]$Index) {
       return [pscustomobject]@{ startMs = $startMs }
     }
 
-    Start-Sleep -Seconds $SettleSeconds
+    $settle = Measure-Settle $root.Id $SettleSeconds
     $before = Get-CpuSeconds (Get-Tree $root.Id)
     $window = [System.Diagnostics.Stopwatch]::StartNew()
     Start-Sleep -Seconds $IdleSeconds
@@ -199,6 +233,9 @@ function Invoke-Run([int]$Index) {
       startMs         = $startMs
       privateMB       = Get-PrivateMB $ids
       cpuPercent      = $cpuPercent
+      busyCpuPercent  = $settle.busyCpuPercent
+      peakCpuPercent  = $settle.peakCpuPercent
+      settledS        = $settle.settledS
       processes       = $ids.Count
       names           = ((Get-Process -Id $ids -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName } | Sort-Object -Unique) -join ' ')
     }
@@ -215,7 +252,7 @@ try {
   for ($i = 0; $i -le $Runs; $i++) {
     $row = Invoke-Run $i
     if ($i -eq 0) { Write-Host "warm-up: $($row.startMs) ms"; continue }
-    Write-Host ("run {0}: {1} ms, {2} MB, {3}% CPU, {4} processes" -f $i, $row.startMs, $row.privateMB, $row.cpuPercent, $row.processes)
+    Write-Host ("run {0}: {1} ms, {2} MB, {3}% idle CPU, {4}% settle CPU (peak {5}%, quiet after {6} s), {7} processes" -f $i, $row.startMs, $row.privateMB, $row.cpuPercent, $row.busyCpuPercent, $row.peakCpuPercent, $row.settledS, $row.processes)
     $results += $row
   }
   $results | Export-Csv $Out -Append -NoTypeInformation -Encoding utf8
@@ -225,9 +262,10 @@ finally {
 }
 
 function Get-Median([double[]]$Values) {
-  $sorted = $Values | Sort-Object
+  $sorted = @($Values | Sort-Object)
   $mid = [math]::Floor($sorted.Count / 2)
   if ($sorted.Count % 2) { $sorted[$mid] } else { ($sorted[$mid - 1] + $sorted[$mid]) / 2 }
 }
-Write-Host ("median: {0} ms start, {1} MB, {2}% CPU ({3} {4}, language servers {5})" -f `
-  (Get-Median $results.startMs), (Get-Median $results.privateMB), (Get-Median $results.cpuPercent), $Editor, $version, $LanguageServers)
+Write-Host ("median: {0} ms start, {1} MB, {2}% idle CPU, {3}% settle CPU (peak {4}%, quiet after {5} s) ({6} {7}, language servers {8})" -f `
+  (Get-Median $results.startMs), (Get-Median $results.privateMB), (Get-Median $results.cpuPercent), (Get-Median $results.busyCpuPercent), `
+  (Get-Median $results.peakCpuPercent), (Get-Median $results.settledS), $Editor, $version, $LanguageServers)
